@@ -1,5 +1,43 @@
 *notes/
 
+# Gradle build output and dependency cache
+.gradle/
+build/
+/buildSrc/.gradle/
+/buildSrc/build/
+
+# Local language and IDE environments/output
+.conda/
+.venv/
+venv/
+.idea/
+*.iml
+*.class
+out/
+bin/
+target/
+.classpath
+.project
+.settings/
+
+# Local SQLite databases and transient journal files
+*.db
+*.db-shm
+*.db-wal
+*.db-journal
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+*.sqlite-journal
+*.sqlite3
+*.sqlite3-shm
+*.sqlite3-wal
+*.sqlite3-journal
+
+# Generated submission archives
+*-sources.zip
+*-submission.zip
+
 # macOS metadata
 **/.DS_Store
 

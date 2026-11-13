@@ -1,0 +1,20 @@
+[versions]
+flatlaf = "3.7.2"
+sqliteJdbc = "3.54.1.0"
+flyway = "13.12.1"
+hibernate = "7.4.15.Final"
+junit = "5.14.1"
+
+[libraries]
+flatlaf = { module = "com.formdev:flatlaf", version.ref = "flatlaf" }
+sqlite-jdbc = { module = "org.xerial:sqlite-jdbc", version.ref = "sqliteJdbc" }
+flyway-core = { module = "org.flywaydb:flyway-core", version.ref = "flyway" }
+hibernate-platform = { module = "org.hibernate.orm:hibernate-platform", version.ref = "hibernate" }
+hibernate-core = { module = "org.hibernate.orm:hibernate-core" }
+hibernate-community-dialects = { module = "org.hibernate.orm:hibernate-community-dialects" }
+junit-bom = { module = "org.junit:junit-bom", version.ref = "junit" }
+junit-jupiter = { module = "org.junit.jupiter:junit-jupiter" }
+junit-platform-launcher = { module = "org.junit.platform:junit-platform-launcher" }
+
+[plugins]
+spotless = { id = "com.diffplug.spotless", version = "8.10.4" }
