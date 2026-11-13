@@ -1,0 +1,7 @@
+*notes/
+
+# macOS metadata
+**/.DS_Store
+
+# Visual Studio Code settings
+**/.vscode/
