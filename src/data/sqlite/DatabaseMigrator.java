@@ -16,7 +16,7 @@ public final class DatabaseMigrator {
     Flyway.configure()
         .dataSource(dataSource)
         .locations(MIGRATION_LOCATION)
-        .failOnMissingLocations(false)
+        .failOnMissingLocations(true)
         .load()
         .migrate();
   }

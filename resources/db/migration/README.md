@@ -3,5 +3,7 @@
 Place versioned, team-authored SQL migrations here using Flyway's `V<number>__description.sql` naming convention.
 Applied migrations are append-only: make later schema changes in a new migration instead of editing one already applied.
 
-This directory intentionally starts without a feature schema. Flyway is configured to accept the empty location during
-scaffolding; when the first migration is added, verify that it is present in the application resources and distribution.
+`V1__initial_persistence_schema.sql` creates the shared starter schema. Feature packages may refine their tables and
+add schema only through a coordinated, later versioned migration. Applied migrations are append-only: never edit a
+migration that has been applied to a persistent database. Verify migration discovery in tests and packaged
+distributions when runtime resource packaging changes.

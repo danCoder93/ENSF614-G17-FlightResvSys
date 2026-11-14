@@ -36,7 +36,7 @@ $env:FLIGHT_RESV_DB_PATH = "$env:TEMP\flight-reservation.db"
 .\gradlew.bat run
 ```
 
-Startup checks migrations before opening the application window. The scaffold intentionally contains no feature tables yet. Keep local database files out of version control; [persistence development rules](./CONTRIBUTING.md#persistence-and-migrations) explain how features add mappings and schema changes.
+Startup applies the shared schema migration before opening the application window. Feature packages build their persistence adapters on the shared tables and evolve the schema through coordinated, versioned migrations. Keep local database files out of version control; see the [persistence development guide](./docs/contributing/persistence.md) for mapping and migration conventions.
 
 ## Repository guide
 
@@ -46,6 +46,8 @@ Startup checks migrations before opening the application window. The scaffold in
 | [resources/](./resources/) | Runtime resources, migration scripts, and the JPA descriptor template |
 | [tests/](./tests/) | JUnit tests; future fixtures belong in `tests/resources/` |
 | [buildSrc/](./buildSrc/) | Gradle task code that generates JPA registration metadata |
-| [docs/](./docs/) | Shared design and requirements documents |
+| [docs/](./docs/) | Contributor guides under `contributing/` and shared design documents under `design/` |
 
-The [contributor guide](./CONTRIBUTING.md) owns the detailed development workflow, layer boundaries, team ownership, and [distribution instructions](./CONTRIBUTING.md#packaging). Local reference notes are ignored and are not needed to build or run the application.
+The [contributor guide](./CONTRIBUTING.md) is the entry point for the [development workflow](./docs/contributing/workflow.md), [architecture](./docs/contributing/architecture.md), [persistence](./docs/contributing/persistence.md), [domain-to-persistence mapping example](./docs/contributing/domain-to-persistence-mapping.md), and [packaging](./docs/contributing/packaging.md) quick guides. Local reference notes are ignored and are not needed to build or run the application.
+
+The [shared persistence design](./docs/design/shared-persistence-design.md) records the conceptual and logical models and traces them to the project requirements and UML inputs.

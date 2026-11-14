@@ -22,6 +22,7 @@ public final class SqliteDataSourceFactory {
     SQLiteDataSource dataSource = new SQLiteDataSource();
     dataSource.setUrl("jdbc:sqlite:" + databaseFile);
     dataSource.setEnforceForeignKeys(true);
+    dataSource.setBusyTimeout(2_000);
     return dataSource;
   }
 }
