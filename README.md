@@ -1,2 +1,51 @@
-# ENSF614-G17-FlightResvSys
-ENSF 614 | Group 17 — A standalone flight reservation system with role-based access, flight search, booking management, simulated payments, and flight administration.
+# ENSF 614 — Group 17 Flight Reservation System
+
+A standalone desktop flight reservation project using Java 21, Swing/FlatLaf, SQLite, Flyway, and Hibernate/JPA.
+
+**Current status:** the repository provides the shared application scaffold: a minimal Swing window, local database bootstrap, persistence configuration, tests, and build tooling. Packages A–D add the reservation-system features on this foundation.
+
+## Quick start
+
+Install JDK 21 and select it for your terminal and IDE's Gradle JVM. Running the application requires a graphical desktop. The first build needs internet access to download the pinned Gradle distribution and dependencies; a separate Gradle installation is not required.
+
+From the repository root:
+
+```sh
+./gradlew build
+./gradlew run
+```
+
+In Windows PowerShell, use `.\gradlew.bat` in place of `./gradlew` for every documented Gradle command. `build` compiles the application and runs its tests and formatting checks.
+
+For feature placement, coding conventions, testing, and packaging, see [Contributing](./CONTRIBUTING.md).
+
+## Local database
+
+The application creates a SQLite file at `~/.flight-resv/flight-reservation.db` by default. Each developer uses their own file. No database server installation is needed.
+
+Set `FLIGHT_RESV_DB_PATH` to use another location:
+
+```sh
+# macOS/Linux
+FLIGHT_RESV_DB_PATH=/tmp/flight-reservation.db ./gradlew run
+```
+
+```powershell
+# Windows PowerShell
+$env:FLIGHT_RESV_DB_PATH = "$env:TEMP\flight-reservation.db"
+.\gradlew.bat run
+```
+
+Startup checks migrations before opening the application window. The scaffold intentionally contains no feature tables yet. Keep local database files out of version control; [persistence development rules](./CONTRIBUTING.md#persistence-and-migrations) explain how features add mappings and schema changes.
+
+## Repository guide
+
+| Location | Purpose |
+| --- | --- |
+| [src/](./src/) | Presentation, business, and data layers |
+| [resources/](./resources/) | Runtime resources, migration scripts, and the JPA descriptor template |
+| [tests/](./tests/) | JUnit tests; future fixtures belong in `tests/resources/` |
+| [buildSrc/](./buildSrc/) | Gradle task code that generates JPA registration metadata |
+| [docs/](./docs/) | Shared design and requirements documents |
+
+The [contributor guide](./CONTRIBUTING.md) owns the detailed development workflow, layer boundaries, team ownership, and [distribution instructions](./CONTRIBUTING.md#packaging). Local reference notes are ignored and are not needed to build or run the application.
