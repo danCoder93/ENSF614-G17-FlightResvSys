@@ -8,16 +8,25 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import jakarta.persistence.UniqueConstraint;
 import java.util.Objects;
 
 /** Physical aircraft reference data; flight offered capacity is a separate snapshot. */
 @Entity
-@Table(name = "aircraft")
+@Table(
+    name = "aircraft",
+    uniqueConstraints =
+        @UniqueConstraint(
+            name = "uq_aircraft_registration_code",
+            columnNames = "registration_code"))
 public class AircraftEntity extends VersionedEntity {
   @Id
   @GeneratedValue(strategy = GenerationType.IDENTITY)
   @Column(name = "aircraft_id", nullable = false, columnDefinition = "INTEGER")
   private Long aircraftId;
+
+  @Column(name = "registration_code", length = 32, columnDefinition = "TEXT")
+  private String registrationCode;
 
   @Column(name = "model", nullable = false, length = 120, columnDefinition = "TEXT")
   private String model;
@@ -36,8 +45,21 @@ public class AircraftEntity extends VersionedEntity {
     this.capacity = Objects.requireNonNull(capacity, "capacity");
   }
 
+  public AircraftEntity(String registrationCode, String model, Integer capacity) {
+    this(model, capacity);
+    this.registrationCode = Objects.requireNonNull(registrationCode, "registrationCode");
+  }
+
   public Long getAircraftId() {
     return aircraftId;
+  }
+
+  public String getRegistrationCode() {
+    return registrationCode;
+  }
+
+  public void setRegistrationCode(String registrationCode) {
+    this.registrationCode = registrationCode;
   }
 
   public String getModel() {
