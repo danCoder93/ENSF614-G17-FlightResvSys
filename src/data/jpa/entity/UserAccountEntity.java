@@ -1,5 +1,7 @@
 package data.jpa.entity;
 
+import business.domain.account.AccountStatus;
+import business.domain.account.UserRole;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;

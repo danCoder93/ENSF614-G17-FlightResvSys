@@ -1,4 +1,4 @@
-package data.jpa.entity;
+package business.domain.customer;
 
 public enum ProfileStatus {
   ACTIVE,

@@ -1,4 +1,4 @@
-package data.jpa.entity;
+package business.domain.account;
 
 public enum AccountStatus {
   ACTIVE,
