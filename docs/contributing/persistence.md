@@ -4,7 +4,9 @@
 
 SQLite is accessed through the shared Xerial `DataSource`. Flyway runs before Hibernate and is the only mechanism that changes a persistent schema. Hibernate automatic schema creation and update stay disabled. Keep JPA mappings consistent with the versioned SQL migration that defines the schema.
 
-The initial schema is [`V1__initial_persistence_schema.sql`](../../resources/db/migration/V1__initial_persistence_schema.sql). Feature changes go in new files under [`resources/db/migration/`](../../resources/db/migration/) named `V<number>__description.sql`. Coordinate migration numbering and shared schema changes with affected package owners. Applied migrations are append-only: roll changes forward with a new migration; do not edit an applied version.
+The initial schema is [`V1__initial_persistence_schema.sql`](../../resources/db/migration/V1__initial_persistence_schema.sql). Feature changes normally go in new files under [`resources/db/migration/`](../../resources/db/migration/) named `V<number>__description.sql`. For a Java migration, follow [V3's pattern](../../src/data/sqlite/migration/V3__require_profiles_and_add_staff.java): use Flyway's supplied connection and register it in [`DatabaseMigrator`](../../src/data/sqlite/DatabaseMigrator.java). Coordinate migration numbering and shared schema changes with affected package owners. Applied migrations are append-only: roll changes forward with a new migration; do not edit an applied version.
+
+V3 requires linked customer profiles and adds staff identities while preserving existing accounts and reservation references. Its guards enforce required account/contact fields without rebuilding the original table; do not replace the documented physical nullability with JPA-only schema changes. See the [access migration boundary](../design/package-a-access.md#persistence-upgrade-and-migration-boundary) for upgrade and reconciliation rules.
 
 ## Add mappings
 

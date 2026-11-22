@@ -21,7 +21,7 @@ For feature placement, coding conventions, testing, and packaging, see [Contribu
 
 ## Local database
 
-The application creates a SQLite file at `~/.flight-resv/flight-reservation.db` by default. Each developer uses their own file. No database server installation is needed.
+The application creates a SQLite file at `~/.flight-resv/flight-reservation.db` by default. Accounts and changes are saved in this local file between launches. No database server installation is needed.
 
 Set `FLIGHT_RESV_DB_PATH` to use another location:
 
@@ -36,9 +36,9 @@ $env:FLIGHT_RESV_DB_PATH = "$env:TEMP\flight-reservation.db"
 .\gradlew.bat run
 ```
 
-Startup applies the shared schema migration before opening the application window. Feature packages build their persistence adapters on the shared tables and evolve the schema through coordinated, versioned migrations. Keep local database files out of version control; see the [persistence development guide](./docs/contributing/persistence.md) for mapping and migration conventions.
+Startup updates an existing database before opening the login screen. Keep your database to retain your data; a new database receives the demonstration records.
 
-## Package A sign-in
+## Accounts and profiles
 
 Each application launch opens the login screen. For the course demonstration, use the seeded administrator account:
 
@@ -47,9 +47,8 @@ Email:    demo.admin@flight-resv.test
 Password: Demo-Admin-2026!
 ```
 
-The other seeded personas and example bookings are listed in the [baseline dataset guide](./docs/design/global-baseline-dataset.md).
+Other demonstration accounts and example bookings are listed in the [baseline dataset guide](./docs/design/global-baseline-dataset.md#demo-accounts-and-booking-scenarios).
 
-See the [Package A access guide](./docs/design/package-a-access.md) for account/profile relationships, permission boundaries, migration behavior, and the remaining Package C US-08 reservation-modification discrepancy.
 
 ## Repository guide
 
@@ -61,6 +60,6 @@ See the [Package A access guide](./docs/design/package-a-access.md) for account/
 | [buildSrc/](./buildSrc/) | Gradle task code that generates JPA registration metadata |
 | [docs/](./docs/) | Contributor guides under `contributing/` and shared design documents under `design/` |
 
-The [contributor guide](./CONTRIBUTING.md) is the entry point for the [development workflow](./docs/contributing/workflow.md), [architecture](./docs/contributing/architecture.md), [persistence](./docs/contributing/persistence.md), [domain-to-persistence mapping example](./docs/contributing/domain-to-persistence-mapping.md), and [packaging](./docs/contributing/packaging.md) quick guides. Local reference notes are ignored and are not needed to build or run the application.
+The [contributor guide](./CONTRIBUTING.md) is the entry point for development, architecture, persistence, and packaging guidance.
 
 The [shared persistence design](./docs/design/shared-persistence-design.md) records the conceptual and logical models and traces them to the project requirements and UML inputs. The [Package A access design](./docs/design/package-a-access.md) documents the implemented authentication and customer-management integration.
