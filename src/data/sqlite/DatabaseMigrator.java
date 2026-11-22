@@ -1,5 +1,6 @@
 package data.sqlite;
 
+import data.sqlite.migration.V3__require_profiles_and_add_staff;
 import java.util.Objects;
 import javax.sql.DataSource;
 import org.flywaydb.core.Flyway;
@@ -16,6 +17,7 @@ public final class DatabaseMigrator {
     Flyway.configure()
         .dataSource(dataSource)
         .locations(MIGRATION_LOCATION)
+        .javaMigrations(new V3__require_profiles_and_add_staff())
         .failOnMissingLocations(true)
         .load()
         .migrate();
