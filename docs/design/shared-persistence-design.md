@@ -8,6 +8,7 @@ This model shows the information the application retains, independent of table c
 flowchart LR
   Account[User account and role]
   Profile[Customer profile]
+  Staff[Staff identity]
   Airport[Airport]
   Route[Route]
   Airline[Airline]
@@ -20,7 +21,8 @@ flowchart LR
   Selection[Monthly promotion selection]
   Receipt[Display acknowledgement]
 
-  Account ---|"0..1 to 0..1: optional link"| Profile
+  Account ---|"1 to 1"| Profile
+  Account ---|"1 to 0..1"| Staff
   Profile ---|"1 to 0..*"| Reservation
   Airport ---|"1 to 0..*: origin"| Route
   Airport ---|"1 to 0..*: destination"| Route
@@ -35,14 +37,14 @@ flowchart LR
   Selection ---|"1 to 0..1 receipt"| Receipt
 ```
 
-- An account represents login identity and one assigned role. A customer profile stores contact details separately and can exist before an account is linked.
+- An account represents login identity and one assigned role. Each completed account has one required customer profile; staff accounts also have a staff identity. Both profiles link independently to the account, and the customer identity survives promotion.
 - A flight is a dated occurrence with a carrier, route, aircraft, offered capacity, schedule, fare, and status—not a recurring timetable template.
 - A reservation stores current booking state. A revision stores a committed snapshot of the itinerary, price, status, actor, and change time.
 - Payment attempts are simulated records. A monthly selection and its acknowledgement are separate facts; V1 stores one of each per database/month.
 
 ## Logical model
 
-The ERD shows V1 relations, keys, and foreign-key paths. The [migration](../../resources/db/migration/V1__initial_persistence_schema.sql) defines the complete columns and constraints.
+The ERD shows the current relations, keys, and foreign-key paths after V3. The [initial migration](../../resources/db/migration/V1__initial_persistence_schema.sql), [baseline migration](../../resources/db/migration/V2__seed_global_baseline_flight_data.sql), and [profile/staff upgrade](../../src/data/sqlite/migration/V3__require_profiles_and_add_staff.java) define the complete columns and constraints.
 
 ```mermaid
 erDiagram
@@ -51,7 +53,11 @@ erDiagram
   }
   CUSTOMER_PROFILE {
     INTEGER customer_id PK
-    INTEGER account_id FK
+    INTEGER account_id UK, FK
+  }
+  STAFF_PROFILE {
+    INTEGER account_id PK, FK
+    TEXT employee_number UK
   }
   AIRPORT {
     TEXT airport_code PK
@@ -100,7 +106,8 @@ erDiagram
     TEXT month_start PK, FK
   }
 
-  USER_ACCOUNT o|--o| CUSTOMER_PROFILE : optional_profile_link
+  USER_ACCOUNT ||--|| CUSTOMER_PROFILE : required_profile
+  USER_ACCOUNT ||--o| STAFF_PROFILE : staff_identity
   CUSTOMER_PROFILE ||--o{ RESERVATION : owns
   AIRPORT ||--o{ ROUTE : origin
   AIRPORT ||--o{ ROUTE : destination
@@ -118,7 +125,7 @@ erDiagram
 
 | Relations | Persisted facts |
 | --- | --- |
-| `user_account`, `customer_profile` | Normalized login email, encoded credential verifier, assigned role/status, profile contact data, optional unique account link |
+| `user_account`, `customer_profile`, `staff_profile` | Normalized login email, encoded credential verifier, assigned role/status, required linked customer details, optional staff identity with an immutable employee number |
 | `airport`, `airline`, `route`, `aircraft` | Search/administration reference data, including airport time zones and aircraft capacity |
 | `flight` | Dated occurrence, related carrier/route/aircraft, offered capacity, UTC schedule, fare and status |
 | `reservation`, `reservation_revision` | Current booking and confirmation data; composite-key snapshots of price and itinerary |
@@ -132,8 +139,8 @@ erDiagram
 | Source evidence | Design decision | Persistence result |
 | --- | --- | --- |
 | PRD login/roles: FR-7.1-01/02, FR-2.1-01/02; US-01/02/19; UC-01. The use-case diagram includes role identification in Login and includes Signup. | Login is an application use case; role is account data. Store a credential verifier, not the baseline class diagram's plaintext `password` attribute. | `user_account` stores normalized email, verifier, role, status, and version. SQL checks allowed role/status values and unique email. |
-| Baseline class diagram: `AbstractUser` with Customer/FlightAgent/Administrator subclasses; Customer combines profile and feature operations; `UserStore` represents account access. | Use one account with an assigned role; keep customer profile data separate. Use-case coordination and repository access belong in application/business interfaces, with JPA adapters in `data`. | `user_account` and `customer_profile`; no table-per-role hierarchy and no login method on a persistence entity. |
-| PRD customer management: FR-3.3-01/02/03; US-13/14/15. | Agent-managed customer details have a distinct lifecycle from login credentials. | `customer_profile` with an optional unique FK to `user_account`. |
+| Baseline class diagram: `AbstractUser` with Customer/FlightAgent/Administrator subclasses; Customer combines profile and feature operations; `UserStore` represents account access. | Use one account with an assigned role and associated customer/staff profiles. Use-case coordination and repository access belong in application/business interfaces, with JPA adapters in `data`. | `user_account`, `customer_profile`, and `staff_profile`; no table-per-role hierarchy and no login method on a persistence entity. |
+| PRD customer management: FR-3.3-01/02/03; US-13/14/15; accepted Package A registration/profile decisions. | Create account and customer profile together through self-registration or authorized staff assistance. Keep personal edits separate from credentials and role promotion. | `customer_profile` has a required unique FK to `user_account`; staff identities use the account ID as a shared PK/FK. |
 | PRD flight search/administration: FR-3.1-01–04, FR-3.4-01–03; US-03–05/10–12/20. Baseline class diagram has Flight, FlightSchedule, Route, and Aircraft; Route carries airport strings. | Persist a concrete dated flight and normalize route endpoints into reusable Airport references; Airport is a relational refinement, not a baseline UML class. | `airport`, `airline`, `route`, `aircraft`, `flight`; schedule times and offered capacity belong to the flight occurrence. |
 | PRD reservations/history: FR-3.2-01–05; US-06–09/21/22; reservation use cases. | Retain current reservations for booking history. Add lightweight snapshots so modifications do not erase prior price/itinerary; snapshots extend the basic history requirement. | `reservation` plus append-only `reservation_revision`; customer/flight FKs and restrictive deletion. |
 | PRD payment simulation: FR-3.5-01; US-23; the supplied use-case diagram includes Simulated Payment. PRD UC-03 is blank; the course requires a payment state diagram, but none is present in the supplied artifacts. | Keep attempts as records tied to the revision they priced; do not imply the current state codes came from a supplied state diagram or model real payment credentials/settlement. | `payment_record` with attempt key, amount/status, composite priced-revision FK, and one-success-per-reservation index. |
@@ -141,11 +148,11 @@ erDiagram
 | Term project: standalone GUI, embedded database, three layers; UML/use-case traceability and clear separation of boundary, control, and entity responsibilities. | Relational tables model durable state, not every UML class or operation. Domain and application code remain independent of JPA; the use case owns cross-row work. | SQLite schema via Flyway, JPA mappings under `data`, business repository ports, transaction-scoped adapters. The ERD complements rather than replaces required course UML. |
 | Project Breakdown assigns database connectivity to D; this task was assigned to Package A by its owner as the shared lowest-layer foundation. | Keep shared infrastructure distinct from feature ownership; D retains payment-feature work, while affected package owners review their mappings. | Shared V1 tables and persistence conventions; feature behavior remains in the owning packages. |
 
-## Physical conventions in V1
+## Physical conventions
 
 | Concern | Implemented convention |
 | --- | --- |
-| Keys | SQLite `INTEGER PRIMARY KEY` / Java `Long` for generated IDs; natural text keys for airport code and month; `(reservation_id, revision_no)` for revisions. No gap-free ID assumption. |
+| Keys | SQLite `INTEGER PRIMARY KEY` / Java `Long` for generated IDs; natural text keys for airport code and month; `(reservation_id, revision_no)` for revisions. Staff identity reuses the account ID as its PK/FK. No gap-free ID assumption. |
 | Integrity and history | Named FKs with restrictive deletes; row-level `CHECK`, `UNIQUE`, and partial unique rules; indexes follow lookup and FK paths. Retire referenced records instead of deleting history. |
 | Enum and time storage | Stable uppercase enum text checked by SQL; fixed-width UTC text at millisecond precision; ISO local dates and airport timezone IDs. |
 | Money | Integer minor units plus currency code; no floating-point amounts. |
@@ -153,4 +160,4 @@ erDiagram
 | Schema lifecycle | Flyway owns durable schema changes; Hibernate `hbm2ddl.auto=none`. Applied migrations are append-only and change alongside JPA mappings. |
 | Transactions | One use-case boundary shares one transaction-scoped entity manager across participating repositories. Application code enforces cross-row capacity rules; SQLite's single-writer behavior is not that rule. |
 
-Exact column constraints, defaults, states, and indexes are defined in V1 and the corresponding entity mappings, avoiding a second prose copy of the schema.
+Exact column constraints, defaults, states, and indexes are defined in the migrations and corresponding entity mappings, avoiding a second prose copy of the schema. The [access design](./package-a-access.md) records the login/session and profile-management contracts

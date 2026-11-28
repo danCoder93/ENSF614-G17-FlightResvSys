@@ -1,116 +1,91 @@
 # Example: domain-to-persistence mapping
 
-This page shows how a login request and account model connect to the existing `user_account` table. It focuses on the mapping and layer flow; it is not a complete login feature. The business account, repository port, mapper, and JPA repository are examples to implement—only the shared persistence entity and schema exist today.
+This page follows the implemented login and registration paths. Use it as a concrete example of the project's layer boundaries; the [access design](../design/package-a-access.md) covers account/profile policy and integration with other features.
 
 ## Architectural flow
 
 ```mermaid
 flowchart LR
-  View[Login view] -->|LoginRequest DTO| UseCase[AuthenticateUser]
-  UseCase -->|NormalizedEmail| Port[UserAccountRepository<br/>business interface]
-  Port -. implemented by .-> Adapter[JpaUserAccountRepository<br/>data adapter]
-  Adapter --> Mapper[Account mapper]
-  Mapper --> Entity[UserAccountEntity]
-  Entity --> Table[(user_account table)]
-  Adapter -->|LoginCredential read model| UseCase
-  UseCase --> Verifier[CredentialVerifier]
-  UseCase -->|AuthenticatedPrincipal: account id + role| View
+  View[LoginPanel] -->|email and password snapshot| Frame[AccessFrame]
+  Frame -->|background operation| UseCase[AuthenticationService]
+  UseCase -->|short transaction| Scope[AccessRepositoryScope]
+  Scope --> Port[AccountRepository]
+  Port -. implemented by .-> Adapter[JpaAccountRepository]
+  Adapter --> Entity[UserAccountEntity]
+  Entity --> Table[(user_account)]
+  Adapter -->|LoginCredential| UseCase
+  UseCase -->|after transaction closes| Verifier[PasswordService]
+  UseCase -->|AuthenticatedPrincipal| Frame
 ```
 
-The view does not talk to JPA. The repository port belongs to the business layer; the adapter implements it in `data`. Mapping happens inside the adapter, so JPA entities never leave the persistence context.
+The view does not talk to JPA. Repository ports belong to the business layer; adapters implement them in `data`. The login transaction also checks the required customer and staff profiles before returning materialized snapshots.
 
 ## Keep the three models distinct
 
-- **Request DTO:** `LoginRequest(email, submittedSecret)` carries user input to the use case. It is never stored as a row.
-- **Domain model:** `UserAccount` represents account identity, role, and enabled/disabled state. It does not need JPA annotations or a plaintext password field.
-- **Persistence model:** the existing [`UserAccountEntity`](../../src/data/jpa/entity/UserAccountEntity.java) maps `account_id`, `email_normalized`, `password_verifier`, `role`, `account_status`, `created_at_utc`, and `version`.
-- **Authentication read model:** the repository returns a narrow `LoginCredential` containing the account ID, business role/status, and encoded verifier needed by the use case. It is not the JPA entity and is not returned to the view.
+- **Submitted input:** the login panel supplies email and a password array. Registration uses a secret-owning `RegistrationService.Command`. Neither input is a database row; worker cleanup clears submitted password snapshots.
+- **Domain model:** [`UserAccount`](../../src/business/domain/account/UserAccount.java) represents account identity, role, status, creation time, and version. It contains no JPA annotations or password verifier. [`CustomerProfile`](../../src/business/domain/customer/CustomerProfile.java) holds the associated personal details.
+- **Persistence model:** [`UserAccountEntity`](../../src/data/jpa/entity/UserAccountEntity.java) maps the stored account fields, including the encoded verifier. Entity relationships stay inside the persistence context.
+- **Authentication read model:** [`AccountRepository.LoginCredential`](../../src/business/interfaces/access/AccountRepository.java) contains only account ID, business role/status, and the encoded verifier needed for authentication. It is never returned to the view; the session receives a secret-free `AuthenticatedPrincipal`.
 
-The login request does not map one-to-one to a database row. It supplies an identifier for a lookup; the stored account row is created by the separate registration/account-creation operation. The submitted secret is checked against the stored verifier—it is never written to the table.
+Login looks up an existing account and verifies the submitted password. Registration creates the account and profile; login does not write the submitted password to a row.
 
 ## Wire the read path
 
-1. **Define a business-owned repository port.** For example:
+1. **Define a business-owned repository port.** [`AccountRepository`](../../src/business/interfaces/access/AccountRepository.java) exposes the authentication lookup:
 
    ```java
-   public interface UserAccountRepository {
-     Optional<LoginCredential> findForAuthentication(NormalizedEmail email);
-   }
+   Optional<LoginCredential> findForAuthentication(String normalizedEmail);
    ```
 
-   `NormalizedEmail`, `LoginCredential`, role, and account status are feature/business types. Choose names that fit Package A's domain model; do not import `data.jpa.entity.UserRole` into business code.
+   Roles and statuses are business enums, shared by the domain records and JPA mappings. Application code does not import persistence entities.
 
-2. **Translate the request before persistence.** The use case converts the request DTO's email to the canonical value used by both account creation and lookup. The password is not part of the database query:
+2. **Translate the input before persistence.** [`AuthenticationService`](../../src/business/application/access/AuthenticationService.java) uses `EmailPolicy.normalizeLogin(email)` before entering `TransactionBoundary<AccessRepositoryScope>`. Inside that transaction, it reads the credential and verifies the account/profile state. The password is not part of the query.
 
-   ```java
-   NormalizedEmail email = emailPolicy.normalize(request.email());
-   Optional<LoginCredential> credential = transactions.execute(
-       scope -> scope.userAccounts().findForAuthentication(email));
-   ```
+3. **Implement the port in `data`.** [`JpaAccountRepository`](../../src/data/jpa/access/JpaAccountRepository.java) binds the normalized email to this query:
 
-   `LoginRequest`, `NormalizedEmail`, and the scope are illustrative Package A types, not existing code.
-
-3. **Implement the port in `data`.** Query the existing mapping by its normalized email field:
-
-   ```java
+   ```jpql
    select account from UserAccountEntity account
    where account.emailNormalized = :email
    ```
 
-   Bind the same canonical email representation used when creating accounts. V1 makes `email_normalized` unique with binary comparison; it does not normalize case for the application.
+   The same normalization policy applies during registration. The unique database column uses binary comparison; SQL does not normalize email for the application.
 
-4. **Map before returning.** Convert the entity ID, stored role/status codes, and verifier to the business read model inside the adapter. Conceptually:
+4. **Map before returning.** The authentication lookup constructs `LoginCredential` from the entity's ID, role, account status, and verifier. Ordinary account/profile operations use [`AccessMapper`](../../src/data/jpa/access/AccessMapper.java) to return immutable domain snapshots without credentials. Invalid stored personal details become `ACCOUNT_DATA_UNAVAILABLE`, rather than a validation prompt for the login form. Do not return an entity, proxy, lazy association, or `EntityManager`.
 
-   ```java
-   return new LoginCredential(
-       new AccountId(entity.getAccountId()),
-       mapRole(entity.getRole()),
-       mapStatus(entity.getAccountStatus()),
-       entity.getPasswordVerifier());
-   ```
-
-   The enum conversion functions translate persistence codes to business types. Do not return the entity, proxy, lazy association, or `EntityManager`.
-
-5. **Wire the feature scope at composition.** A feature-owned `LoginRepositoryScope` exposes the account repository. The composition root wires the JPA adapter with the `EntityManager` supplied by `JpaTransactionBoundary<LoginRepositoryScope>`:
+5. **Wire the feature scope at composition.** [`FlightReservationApplication`](../../src/presentation/FlightReservationApplication.java) creates the shared boundary:
 
    ```java
-   TransactionBoundary<LoginRepositoryScope> transactions =
-       new JpaTransactionBoundary<>(
-           entityManagerFactory,
-           entityManager ->
-               new LoginRepositoryScopeImpl(
-                   new JpaUserAccountRepository(entityManager)));
+   TransactionBoundary<AccessRepositoryScope> transactions =
+       new JpaTransactionBoundary<>(entityManagerFactory, JpaAccessRepositoryScope::new);
    ```
 
-   `LoginRepositoryScopeImpl` and `JpaUserAccountRepository` are feature adapters to add; this snippet shows the seam, not existing classes. The use case loads/materializes `LoginCredential` in a short operation; after it closes, the use case invokes `CredentialVerifier` and returns an authenticated principal containing only the account ID and role.
+   [`JpaAccessRepositoryScope`](../../src/data/jpa/access/JpaAccessRepositoryScope.java) supplies account, customer-profile, and staff-profile adapters using that transaction's single `EntityManager`.
 
-The shared transaction port is [`TransactionBoundary<S>`](../../src/business/interfaces/persistence/TransactionBoundary.java); the JPA implementation is [`JpaTransactionBoundary<S>`](../../src/data/jpa/JpaTransactionBoundary.java). Keep password verification outside the database operation so the SQLite transaction does not remain open during expensive credential checking.
+After the transaction closes, authentication calls `PasswordService.verify`. The [`Pbkdf2PasswordService`](../../src/data/security/Pbkdf2PasswordService.java) adapter verifies the stored format. A successful result establishes a principal only if the login attempt's session generation is still current; a delayed completion cannot restore a logged-out session.
 
 ## Map account writes the same way
 
-For registration, the use case first validates the request and obtains an encoded verifier. The data adapter maps the agreed business account fields plus that verifier into `UserAccountEntity`, then persists it through the same shared JPA context. A mapper can make that translation explicit:
+[`RegistrationService`](../../src/business/application/access/RegistrationService.java) normalizes email, constructs validated `PersonalDetails`, checks the password and confirmation, and obtains an encoded verifier before opening the write transaction. Both self-registration and authorized staff-assisted registration use the same creation path:
 
 ```java
-private UserAccountEntity toEntity(UserAccount account, String encodedVerifier) {
-  return new UserAccountEntity(
-      account.email().value(),
-      encodedVerifier,
-      toStoredRole(account.role()),
-      account.createdAt());
-}
+return transactions.execute(scope -> {
+  var account = scope.accounts().insertCustomer(email, encodedVerifier, now);
+  var profile = scope.customers().insert(account.accountId(), details, now);
+  return new Receipt(account.accountId(), profile.customerId(), email);
+});
 ```
 
-The sample assumes Package A's future `UserAccount` value accessors; convert the business role to the persistence enum inside `data`. On reads for ordinary account management, map the entity to `UserAccount` and omit verifier data. Keep the authentication-only projection narrow.
+The repositories persist `UserAccountEntity` and `CustomerProfileEntity` in the same context. A failure rolls back both writes. Registration always assigns the Customer role; administrator promotion is a separate operation. Profile updates accept only `PersonalDetails` and the displayed version, keeping credentials and role changes outside the edit command.
 
-Do not edit JPA annotations as a substitute for changing the physical schema. [`V1__initial_persistence_schema.sql`](../../resources/db/migration/V1__initial_persistence_schema.sql) defines the current table and constraints; Hibernate schema mutation is disabled. If a feature needs a new column, coordinate and add a new Flyway migration, then update the entity and mapper together.
+Do not edit JPA annotations as a substitute for changing the physical schema. Flyway owns schema changes, including [V3's profile and staff upgrade](../../src/data/sqlite/migration/V3__require_profiles_and_add_staff.java); Hibernate schema mutation remains disabled.
 
 ## Apply this pattern to another table
 
-For each feature model, repeat the boundary rather than passing entities upward:
+For each feature model, repeat the boundary:
 
 ```text
 request/domain model -> business repository port -> data adapter + mapper
                      -> JPA entity -> Flyway-defined table
 ```
 
-The feature owner defines the domain object and repository contract. The data adapter translates between that contract and the entity. The entity maps the migration. Row-level rules belong in SQL constraints where possible; multi-row business rules belong in the use case's transaction. See the [persistence guide](./persistence.md) for shared migration and transaction conventions.
+The feature owner defines the domain object and repository contract. The data adapter translates between that contract and the entity. The entity maps the migrations. Row-level rules belong in database constraints where possible; multi-row business rules belong in the use case's transaction. See the [persistence guide](./persistence.md) for shared migration and transaction conventions.

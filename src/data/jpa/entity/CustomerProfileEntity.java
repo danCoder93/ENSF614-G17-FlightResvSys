@@ -1,5 +1,6 @@
 package data.jpa.entity;
 
+import business.domain.customer.ProfileStatus;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -16,7 +17,7 @@ import jakarta.persistence.UniqueConstraint;
 import java.time.Instant;
 import java.util.Objects;
 
-/** Customer contact profile that may exist before a login account is linked. */
+/** Customer contact profile that must be linked to a login account. */
 @Entity
 @Table(
     name = "customer_profile",
@@ -28,10 +29,11 @@ public class CustomerProfileEntity extends VersionedEntity {
   @Column(name = "customer_id", nullable = false, columnDefinition = "INTEGER")
   private Long customerId;
 
-  @OneToOne(fetch = FetchType.LAZY, optional = true)
+  @OneToOne(fetch = FetchType.LAZY, optional = false)
   @JoinColumn(
       name = "account_id",
       unique = true,
+      nullable = true,
       foreignKey = @ForeignKey(name = "fk_customer_profile_account"))
   private UserAccountEntity account;
 
@@ -41,7 +43,7 @@ public class CustomerProfileEntity extends VersionedEntity {
   @Column(name = "last_name", nullable = false, length = 100, columnDefinition = "TEXT")
   private String lastName;
 
-  @Column(name = "contact_email", length = 254, columnDefinition = "TEXT")
+  @Column(name = "contact_email", nullable = true, length = 254, columnDefinition = "TEXT")
   private String contactEmail;
 
   @Column(name = "phone", length = 40, columnDefinition = "TEXT")

@@ -18,6 +18,8 @@ An application feature may edit, retire, disable, or remove a seeded record when
 
 V2 contains 41 airports, 21 airlines, 27 route-pair aircraft, 54 directional routes, and 54 representative flights. It also seeds 5 demo accounts, 3 customer profiles, 3 reservations, 5 reservation revisions, and 3 simulated payment attempts. Each route pair has one synthetic aircraft and one scheduled departure in each direction.
 
+The subsequent V3 access migration adds customer profiles and staff identities for the two seeded staff accounts. A fresh current database therefore has 5 customer profiles and 2 staff profiles; the V2 dataset and existing bookings remain unchanged.
+
 The 20 core airports are selected by ACI World's 2025 annual total passenger traffic ranking. Additional airports are route endpoints required by the selected high-volume corridors.
 
 | Rank | Airport | Code |
@@ -82,7 +84,7 @@ V2 creates three fictional customer accounts with linked profiles, one flight-ag
 | Flight agent | demo.agent@flight-resv.test | Demo-Agent-2026! |
 | System administrator | demo.admin@flight-resv.test | Demo-Admin-2026! |
 
-These credentials are intentionally public classroom fixtures for the standalone local database. They are not safe for deployment in a shared or externally accessible production environment. The app still has no login flow; the records provide role and credential fixtures for authentication work.
+These credentials are intentionally public classroom fixtures for the standalone local database. They are not safe for deployment in a shared or externally accessible production environment. Sign in with them to use the current profile and customer-management screens; see [Accounts and profiles](../../README.md#accounts-and-profiles) for registration and role-specific actions.
 
 The three reservations demonstrate distinct persisted states:
 
@@ -96,7 +98,7 @@ Each booking has a creation revision. The confirmed and cancelled records have a
 
 The schema stores a customer profile and a reservation passenger count; it has no individual passenger entity or per-passenger identity fields. These records therefore exercise customer and booking history, not passenger-manifest management.
 
-The password verifier format is PBKDF2-HMAC-SHA256 with 600,000 iterations, a unique 16-byte salt per account, a 32-byte derived key, and unpadded Base64URL fields: pbkdf2-sha256$iterations$salt$derivedKey. This format is stored in password_verifier. Future authentication code must parse and verify this exact format or migrate the credentials deliberately. PBKDF2 parameters follow the [OWASP Password Storage Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html); public demo passwords remain unsuitable as deployment credentials.
+The encoded `password_verifier` values use `pbkdf2-sha256$iterations$salt$derivedKey` and are supported by the implemented password adapter. See the [access design](./package-a-access.md#account-profile-and-session-model) for encoding parameters and credential handling. The selected PBKDF2 parameters follow the [OWASP Password Storage Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html).
 
 V2 does not seed promotion content, monthly promotion selections, or display receipts.
 
