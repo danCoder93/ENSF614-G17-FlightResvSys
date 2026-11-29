@@ -2,7 +2,7 @@
 
 A standalone desktop flight reservation project using Java 21, Swing/FlatLaf, SQLite, Flyway, and Hibernate/JPA.
 
-**Current status:** The application provides customer registration, sign-in/out, customer profile management, staff-assisted registration, administrator role promotion, monthly promotional news, and a shared role-aware Swing window. Flight search, bookings, payments, and flight administration remain with Packages B–D.
+**Current status:** The application provides customer registration, sign-in/out, customer profile management, staff-assisted registration, administrator role promotion, monthly promotional news, and a shared role-aware Swing window.
 
 ## Quick start
 
