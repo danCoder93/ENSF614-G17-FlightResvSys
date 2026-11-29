@@ -48,4 +48,19 @@ class SessionManagerTest {
     assertThrows(AccessFailure.class, session::beginLoginAttempt);
     assertEquals(principal, session.requirePrincipal());
   }
+
+  @Test
+  void currentIdentityCheckRejectsAnOldGenerationAfterTheSameAccountSignsInAgain() {
+    SessionManager session = new SessionManager();
+    var principal = new AuthenticatedPrincipal(7, UserRole.CUSTOMER);
+    long firstGeneration = session.beginLoginAttempt();
+    assertTrue(session.establishIfCurrent(firstGeneration, principal));
+    assertTrue(session.isCurrent(firstGeneration, principal));
+
+    session.clear();
+    long secondGeneration = session.beginLoginAttempt();
+    assertTrue(session.establishIfCurrent(secondGeneration, principal));
+    assertTrue(session.isCurrent(secondGeneration, principal));
+    assertFalse(session.isCurrent(firstGeneration, principal));
+  }
 }

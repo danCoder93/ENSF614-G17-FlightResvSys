@@ -1,6 +1,7 @@
 package presentation.access;
 
 import business.interfaces.access.CurrentSession;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -18,6 +19,7 @@ public final class AccessTasks implements AutoCloseable {
   private static final Logger LOGGER = Logger.getLogger(AccessTasks.class.getName());
   private final CurrentSession session;
   private final ExecutorService worker;
+  private final boolean ownsWorker;
   private final Object stateLock = new Object();
   private final List<Consumer<State>> stateListeners = new ArrayList<>();
   private boolean accepting = true;
@@ -28,12 +30,18 @@ public final class AccessTasks implements AutoCloseable {
     this(
         session,
         Executors.newSingleThreadExecutor(
-            Thread.ofPlatform().name("package-a-access-worker").factory()));
+            Thread.ofPlatform().name("package-a-access-worker").factory()),
+        true);
   }
 
   AccessTasks(CurrentSession session, ExecutorService worker) {
+    this(session, worker, true);
+  }
+
+  public AccessTasks(CurrentSession session, ExecutorService worker, boolean ownsWorker) {
     this.session = Objects.requireNonNull(session, "session");
     this.worker = Objects.requireNonNull(worker, "worker");
+    this.ownsWorker = ownsWorker;
   }
 
   public <T> boolean submit(
@@ -125,11 +133,48 @@ public final class AccessTasks implements AutoCloseable {
     }
   }
 
+  /** Waits for the accepted operation to settle until the supplied deadline. */
+  public boolean awaitIdle(Duration timeout) {
+    Objects.requireNonNull(timeout, "timeout");
+    if (SwingUtilities.isEventDispatchThread()) {
+      throw new IllegalStateException("Cannot wait for access work on the event-dispatch thread.");
+    }
+    if (timeout.isNegative()) {
+      throw new IllegalArgumentException("timeout must not be negative");
+    }
+    long timeoutNanos;
+    try {
+      timeoutNanos = timeout.toNanos();
+    } catch (ArithmeticException overflow) {
+      timeoutNanos = Long.MAX_VALUE;
+    }
+    long startedAt = System.nanoTime();
+    synchronized (stateLock) {
+      while (active) {
+        long remaining = timeoutNanos - (System.nanoTime() - startedAt);
+        if (remaining <= 0) {
+          return false;
+        }
+        try {
+          long millis = remaining / 1_000_000;
+          int nanos = (int) (remaining % 1_000_000);
+          stateLock.wait(millis, nanos);
+        } catch (InterruptedException exception) {
+          Thread.currentThread().interrupt();
+          return false;
+        }
+      }
+      return true;
+    }
+  }
+
   @Override
   public void close() {
     stopAccepting();
     awaitIdle();
-    worker.shutdown();
+    if (ownsWorker) {
+      worker.shutdown();
+    }
   }
 
   private <T> void execute(

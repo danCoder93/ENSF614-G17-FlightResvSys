@@ -28,6 +28,14 @@ public final class SessionManager implements CurrentSession {
     return generation;
   }
 
+  @Override
+  public synchronized boolean isCurrent(
+      long expectedGeneration, AuthenticatedPrincipal expectedPrincipal) {
+    return expectedPrincipal != null
+        && generation == expectedGeneration
+        && expectedPrincipal.equals(principal);
+  }
+
   public synchronized long beginLoginAttempt() {
     if (principal != null) {
       throw forbidden();

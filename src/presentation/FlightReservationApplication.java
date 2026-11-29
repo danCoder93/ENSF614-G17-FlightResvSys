@@ -5,25 +5,35 @@ import business.application.access.CustomerService;
 import business.application.access.RegistrationService;
 import business.application.access.RoleManagementService;
 import business.application.access.SessionManager;
+import business.application.promotion.PromotionService;
 import business.domain.access.AuthorizationPolicy;
 import business.interfaces.access.AccessRepositoryScope;
 import business.interfaces.persistence.TransactionBoundary;
+import business.interfaces.promotion.PromotionRepositoryScope;
 import com.formdev.flatlaf.FlatLightLaf;
 import data.jpa.JpaBootstrap;
 import data.jpa.JpaTransactionBoundary;
 import data.jpa.access.JpaAccessRepositoryScope;
+import data.jpa.promotion.JpaPromotionRepositoryScope;
 import data.security.Pbkdf2PasswordService;
 import data.sqlite.DatabaseMigrator;
 import data.sqlite.DatabaseSettings;
 import data.sqlite.SqliteDataSourceFactory;
 import jakarta.persistence.EntityManagerFactory;
 import java.time.Clock;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import java.util.random.RandomGenerator;
 import javax.swing.JOptionPane;
 import javax.swing.SwingUtilities;
 import presentation.access.AccessErrorMessages;
 import presentation.access.AccessFrame;
+import presentation.access.AccessTasks;
+import presentation.access.ApplicationShutdownCoordinator;
+import presentation.access.PromotionDeliveryQueue;
 
 /** Application entry point and shared infrastructure lifecycle owner. */
 public final class FlightReservationApplication {
@@ -50,10 +60,23 @@ public final class FlightReservationApplication {
       return;
     }
 
-    SwingUtilities.invokeLater(() -> showApplication(entityManagerFactory));
+    ApplicationRuntime runtime;
+    try {
+      runtime = createApplicationRuntime(entityManagerFactory);
+    } catch (RuntimeException exception) {
+      entityManagerFactory.close();
+      LOGGER.log(
+          Level.SEVERE,
+          "Application composition failed: {0}",
+          exception.getClass().getSimpleName());
+      SwingUtilities.invokeLater(() -> showStartupError(exception));
+      return;
+    }
+    SwingUtilities.invokeLater(() -> showApplication(runtime));
   }
 
-  private static void showApplication(EntityManagerFactory entityManagerFactory) {
+  private static ApplicationRuntime createApplicationRuntime(
+      EntityManagerFactory entityManagerFactory) {
     TransactionBoundary<AccessRepositoryScope> transactions =
         new JpaTransactionBoundary<>(entityManagerFactory, JpaAccessRepositoryScope::new);
     SessionManager session = new SessionManager();
@@ -64,16 +87,89 @@ public final class FlightReservationApplication {
         new RegistrationService(transactions, passwords, session, authorization, Clock.systemUTC());
     var customers = new CustomerService(transactions, session, authorization);
     var roleManagement = new RoleManagementService(transactions, session, authorization);
+    Clock promotionClock = Clock.systemDefaultZone();
+    TransactionBoundary<PromotionRepositoryScope> promotionTransactions =
+        new JpaTransactionBoundary<>(
+            entityManagerFactory, entityManager -> new JpaPromotionRepositoryScope(entityManager));
+    var promotions =
+        new PromotionService(
+            promotionTransactions, session, promotionClock, RandomGenerator.getDefault());
+    AtomicReference<Thread> ioWorkerThread = new AtomicReference<>();
+    ExecutorService ioWorker =
+        Executors.newSingleThreadExecutor(
+            task -> {
+              Thread worker = Thread.ofPlatform().name("flight-reservation-io").unstarted(task);
+              ioWorkerThread.set(worker);
+              return worker;
+            });
+    var deliveryQueue =
+        new PromotionDeliveryQueue(
+            ioWorker,
+            () -> Thread.currentThread() == ioWorkerThread.get(),
+            promotions::persistDelivery);
+    var tasks = new AccessTasks(session, ioWorker, false);
+    var shutdownCoordinator =
+        new ApplicationShutdownCoordinator(
+            tasks,
+            deliveryQueue,
+            ioWorker,
+            () -> Thread.currentThread() == ioWorkerThread.get(),
+            entityManagerFactory::close);
+    String initialStatus = " ";
+    try {
+      promotions.selectionCheck();
+    } catch (RuntimeException failure) {
+      LOGGER.log(
+          Level.WARNING,
+          "Monthly promotion startup check failed: {0}",
+          failure.getClass().getSimpleName());
+      initialStatus = "Monthly promotions are temporarily unavailable. You can still sign in.";
+    }
+    return new ApplicationRuntime(
+        authentication,
+        registration,
+        customers,
+        roleManagement,
+        session,
+        tasks,
+        promotions,
+        deliveryQueue,
+        promotionClock,
+        shutdownCoordinator,
+        entityManagerFactory,
+        initialStatus);
+  }
+
+  private static void showApplication(ApplicationRuntime runtime) {
     AccessFrame frame =
         new AccessFrame(
-            authentication,
-            registration,
-            customers,
-            roleManagement,
-            session,
-            entityManagerFactory::close);
+            runtime.authentication(),
+            runtime.registration(),
+            runtime.customers(),
+            runtime.roleManagement(),
+            runtime.session(),
+            runtime.tasks(),
+            runtime.promotions(),
+            runtime.deliveries(),
+            runtime.promotionClock(),
+            runtime.shutdownCoordinator(),
+            runtime.initialStatus());
     frame.showWindow();
   }
+
+  private record ApplicationRuntime(
+      AuthenticationService authentication,
+      RegistrationService registration,
+      CustomerService customers,
+      RoleManagementService roleManagement,
+      SessionManager session,
+      AccessTasks tasks,
+      PromotionService promotions,
+      PromotionDeliveryQueue deliveries,
+      Clock promotionClock,
+      ApplicationShutdownCoordinator shutdownCoordinator,
+      EntityManagerFactory entityManagerFactory,
+      String initialStatus) {}
 
   private static void showStartupError(Exception exception) {
     JOptionPane.showMessageDialog(

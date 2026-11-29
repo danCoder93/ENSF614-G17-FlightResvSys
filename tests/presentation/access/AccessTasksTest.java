@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import business.application.access.SessionManager;
+import java.time.Duration;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -224,6 +225,49 @@ class AccessTasksTest {
     assertFalse(
         tasks.submit(
             session.generation(), false, () -> null, ignored -> {}, ignored -> {}, () -> {}));
+    tasks.close();
+  }
+
+  @Test
+  void closingTasksWithABorrowedWorkerDoesNotShutDownTheApplicationExecutor() throws Exception {
+    var session = new SessionManager();
+    var worker = java.util.concurrent.Executors.newSingleThreadExecutor();
+    var tasks = new AccessTasks(session, worker, false);
+
+    tasks.close();
+
+    assertFalse(worker.isShutdown());
+    assertEquals(
+        "still available", worker.submit(() -> "still available").get(5, TimeUnit.SECONDS));
+    worker.shutdown();
+    assertTrue(worker.awaitTermination(5, TimeUnit.SECONDS));
+  }
+
+  @Test
+  void deadlineAwareIdleWaitReturnsFalseWhileWorkIsRunningThenTrueAfterItSettles()
+      throws Exception {
+    var session = new SessionManager();
+    long generation = session.beginLoginAttempt();
+    var tasks = new AccessTasks(session);
+    var started = new CountDownLatch(1);
+    var release = new CountDownLatch(1);
+    assertTrue(
+        tasks.submit(
+            generation,
+            false,
+            () -> {
+              started.countDown();
+              release.await(5, TimeUnit.SECONDS);
+              return null;
+            },
+            ignored -> {},
+            failure -> {},
+            () -> {}));
+    assertTrue(started.await(5, TimeUnit.SECONDS));
+
+    assertFalse(tasks.awaitIdle(Duration.ZERO));
+    release.countDown();
+    assertTrue(tasks.awaitIdle(Duration.ofSeconds(5)));
     tasks.close();
   }
 }
