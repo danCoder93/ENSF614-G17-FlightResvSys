@@ -18,8 +18,11 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import javax.swing.AbstractButton;
 import javax.swing.JComponent;
+import javax.swing.JLabel;
+import javax.swing.JList;
 import javax.swing.JTextField;
 import javax.swing.SwingUtilities;
+import javax.swing.plaf.basic.BasicHTML;
 import org.junit.jupiter.api.Test;
 
 class AccessPanelTest {
@@ -119,6 +122,85 @@ class AccessPanelTest {
                       0)));
         });
     assertTrue(constructedOnEdt.get());
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  void customerControlledNamesAndEmailsRenderAsLiteralText() throws Exception {
+    SwingUtilities.invokeAndWait(
+        () -> {
+          String hostileMarkup = "<html><img src='http://127.0.0.1/image'>";
+          var customer =
+              new CustomerProfile(
+                  1,
+                  1,
+                  new PersonalDetails(hostileMarkup, "Customer", "contact@example.test", null),
+                  ProfileStatus.ACTIVE,
+                  Instant.parse("2026-11-21T10:00:00Z"),
+                  0);
+          var customers =
+              new CustomersPanel(() -> {}, ignored -> {}, ignored -> {}, () -> {}, ignored -> {});
+          customers.showCustomers(List.of(customer));
+          JList<CustomerProfile> customerList = find(customers, "customers.list", JList.class);
+          JLabel customerLabel =
+              (JLabel)
+                  customerList
+                      .getCellRenderer()
+                      .getListCellRendererComponent(customerList, customer, 0, false, false);
+          assertEquals(null, customerLabel.getClientProperty(BasicHTML.propertyKey));
+          assertTrue(customerLabel.getText().startsWith("&lt;html&gt;"));
+
+          var users = new ManageUsersPanel(() -> {}, ignored -> {}, ignored -> {});
+          String hostileEmail = "<html><img>@example.test";
+          UserAccount account =
+              new UserAccount(
+                  1,
+                  hostileEmail,
+                  UserRole.CUSTOMER,
+                  AccountStatus.ACTIVE,
+                  Instant.parse("2026-11-21T10:00:00Z"),
+                  0);
+          users.showAccounts(List.of(account));
+          JList<UserAccount> accountList = find(users, "manage-users.list", JList.class);
+          JLabel accountLabel =
+              (JLabel)
+                  accountList
+                      .getCellRenderer()
+                      .getListCellRendererComponent(accountList, account, 0, false, false);
+          assertEquals(null, accountLabel.getClientProperty(BasicHTML.propertyKey));
+          assertTrue(accountLabel.getText().startsWith("&lt;html&gt;"));
+        });
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  void replacingCustomerSnapshotUpdatesTheVisibleListAfterSave() throws Exception {
+    SwingUtilities.invokeAndWait(
+        () -> {
+          var original =
+              new CustomerProfile(
+                  1,
+                  1,
+                  new PersonalDetails("Avery", "Morgan", "avery@example.test", null),
+                  ProfileStatus.ACTIVE,
+                  Instant.parse("2026-11-21T10:00:00Z"),
+                  0);
+          var updated =
+              new CustomerProfile(
+                  1,
+                  1,
+                  new PersonalDetails("Avery-Jane", "Morgan", "avery@example.test", null),
+                  ProfileStatus.ACTIVE,
+                  Instant.parse("2026-11-21T10:00:00Z"),
+                  1);
+          var customers =
+              new CustomersPanel(() -> {}, ignored -> {}, ignored -> {}, () -> {}, ignored -> {});
+          customers.showCustomers(List.of(original));
+          customers.showCustomer(updated);
+
+          JList<CustomerProfile> customerList = find(customers, "customers.list", JList.class);
+          assertEquals(updated, customerList.getModel().getElementAt(0));
+        });
   }
 
   private static <T extends JComponent> T find(JComponent root, String name, Class<T> type) {

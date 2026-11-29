@@ -14,6 +14,12 @@ class AccountInputTest {
   }
 
   @Test
+  void validatesTheCanonicalEmailAndRetainsSupportedUnicodeDomains() {
+    assertEquals("person@éxample.test", EmailPolicy.normalizeLogin("Person@Éxample.Test"));
+    assertThrows(AccessFailure.class, () -> EmailPolicy.normalizeLogin("person@İ.example"));
+  }
+
+  @Test
   void rejectsMalformedAndAmbiguousLoginEmailInputs() {
     assertThrows(AccessFailure.class, () -> EmailPolicy.normalizeLogin("sam@@example.test"));
     assertThrows(AccessFailure.class, () -> EmailPolicy.normalizeLogin("sam@localhost"));

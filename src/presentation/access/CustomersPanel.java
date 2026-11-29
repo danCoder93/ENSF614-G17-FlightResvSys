@@ -49,7 +49,10 @@ public final class CustomersPanel extends JPanel {
     customers.setName("customers.list");
     customers.setCellRenderer(
         (list, value, index, isSelected, cellHasFocus) -> {
-          JLabel label = new JLabel(value.details().firstName() + " " + value.details().lastName());
+          JLabel label =
+              new JLabel(
+                  LiteralText.escapeForSwingHtml(
+                      value.details().firstName() + " " + value.details().lastName()));
           label.setOpaque(true);
           if (isSelected) {
             label.setBackground(list.getSelectionBackground());
@@ -102,7 +105,14 @@ public final class CustomersPanel extends JPanel {
   }
 
   public void showCustomer(CustomerProfile profile) {
-    display(Objects.requireNonNull(profile, "profile"));
+    CustomerProfile snapshot = Objects.requireNonNull(profile, "profile");
+    for (int index = 0; index < model.size(); index++) {
+      if (model.get(index).customerId() == snapshot.customerId()) {
+        model.set(index, snapshot);
+        break;
+      }
+    }
+    display(snapshot);
   }
 
   public void setBusy(boolean busy) {
