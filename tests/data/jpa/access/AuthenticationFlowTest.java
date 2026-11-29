@@ -60,8 +60,8 @@ class AuthenticationFlowTest {
       }
       int accountCount = fixture.transactions.execute(scope -> scope.accounts().list().size());
       int profileCount = fixture.transactions.execute(scope -> scope.customers().list().size());
-      assertEquals(6, accountCount);
-      assertEquals(6, profileCount);
+      assertEquals(11, accountCount);
+      assertEquals(11, profileCount);
       assertEquals("casey@example.test", receipt.emailNormalized());
 
       try (var command =
@@ -119,17 +119,15 @@ class AuthenticationFlowTest {
       List<LoginFixture> personas =
           List.of(
               new LoginFixture(
-                  "demo.customer01@flight-resv.test", "Demo-Customer-01-2026!", UserRole.CUSTOMER),
+                  "avery.morgan@flight-resv.test", "Demo-Customer-01-2026!", UserRole.CUSTOMER),
               new LoginFixture(
-                  "demo.customer02@flight-resv.test", "Demo-Customer-02-2026!", UserRole.CUSTOMER),
+                  "sam.rivera@flight-resv.test", "Demo-Customer-02-2026!", UserRole.CUSTOMER),
               new LoginFixture(
-                  "demo.customer03@flight-resv.test", "Demo-Customer-03-2026!", UserRole.CUSTOMER),
+                  "jordan.kim@flight-resv.test", "Demo-Customer-03-2026!", UserRole.CUSTOMER),
               new LoginFixture(
-                  "demo.agent@flight-resv.test", "Demo-Agent-2026!", UserRole.FLIGHT_AGENT),
+                  "taylor.brooks@flight-resv.test", "Demo-Agent-2026!", UserRole.FLIGHT_AGENT),
               new LoginFixture(
-                  "demo.admin@flight-resv.test",
-                  "Demo-Admin-2026!",
-                  UserRole.SYSTEM_ADMINISTRATOR));
+                  "alex.chen@flight-resv.test", "Demo-Admin-2026!", UserRole.SYSTEM_ADMINISTRATOR));
 
       for (int i = 0; i < personas.size(); i++) {
         LoginFixture persona = personas.get(i);

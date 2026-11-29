@@ -34,23 +34,33 @@ class AccessRepositoryTest {
       throws Exception {
     try (Fixture fixture = fixture(dir.resolve("seeded.db"))) {
       var accounts = fixture.boundary.execute(scope -> scope.accounts().list());
-      assertEquals(5, accounts.size());
+      assertEquals(10, accounts.size());
       assertEquals(UserRole.CUSTOMER, accounts.get(0).role());
       assertEquals(AccountStatus.ACTIVE, accounts.get(0).accountStatus());
 
       List<LoginFixture> loginFixtures =
           List.of(
               new LoginFixture(
-                  "demo.customer01@flight-resv.test", "Demo-Customer-01-2026!", UserRole.CUSTOMER),
+                  "avery.morgan@flight-resv.test", "Demo-Customer-01-2026!", UserRole.CUSTOMER),
               new LoginFixture(
-                  "demo.customer02@flight-resv.test", "Demo-Customer-02-2026!", UserRole.CUSTOMER),
+                  "sam.rivera@flight-resv.test", "Demo-Customer-02-2026!", UserRole.CUSTOMER),
               new LoginFixture(
-                  "demo.customer03@flight-resv.test", "Demo-Customer-03-2026!", UserRole.CUSTOMER),
+                  "jordan.kim@flight-resv.test", "Demo-Customer-03-2026!", UserRole.CUSTOMER),
               new LoginFixture(
-                  "demo.agent@flight-resv.test", "Demo-Agent-2026!", UserRole.FLIGHT_AGENT),
+                  "taylor.brooks@flight-resv.test", "Demo-Agent-2026!", UserRole.FLIGHT_AGENT),
               new LoginFixture(
-                  "demo.admin@flight-resv.test",
-                  "Demo-Admin-2026!",
+                  "alex.chen@flight-resv.test", "Demo-Admin-2026!", UserRole.SYSTEM_ADMINISTRATOR),
+              new LoginFixture(
+                  "maya.patel@flight-resv.test", "Demo-Customer-04-2026!", UserRole.CUSTOMER),
+              new LoginFixture(
+                  "luca.moretti@flight-resv.test", "Demo-Customer-05-2026!", UserRole.CUSTOMER),
+              new LoginFixture(
+                  "nia.okafor@flight-resv.test", "Demo-Customer-06-2026!", UserRole.CUSTOMER),
+              new LoginFixture(
+                  "sofia.chen@flight-resv.test", "Demo-Agent-02-2026!", UserRole.FLIGHT_AGENT),
+              new LoginFixture(
+                  "daniel.ibrahim@flight-resv.test",
+                  "Demo-Admin-02-2026!",
                   UserRole.SYSTEM_ADMINISTRATOR));
       Pbkdf2PasswordService passwords = new Pbkdf2PasswordService();
       for (LoginFixture expected : loginFixtures) {
@@ -68,7 +78,7 @@ class AccessRepositoryTest {
         assertFalse(ordinary.toString().contains(credential.encodedVerifier()));
       }
 
-      assertEquals(5, fixture.boundary.execute(scope -> scope.customers().list()).size());
+      assertEquals(10, fixture.boundary.execute(scope -> scope.customers().list()).size());
       var agent = fixture.boundary.execute(scope -> scope.staff().findByAccountId(4).orElseThrow());
       var admin = fixture.boundary.execute(scope -> scope.staff().findByAccountId(5).orElseThrow());
       assertEquals(4, agent.accountId());
@@ -145,7 +155,7 @@ class AccessRepositoryTest {
               scope ->
                   scope
                       .accounts()
-                      .findForAuthentication("demo.customer01@flight-resv.test")
+                      .findForAuthentication("avery.morgan@flight-resv.test")
                       .orElseThrow()
                       .encodedVerifier());
       AccessFailure duplicate =
@@ -157,7 +167,7 @@ class AccessRepositoryTest {
                           scope
                               .accounts()
                               .insertCustomer(
-                                  "demo.customer01@flight-resv.test",
+                                  "avery.morgan@flight-resv.test",
                                   seedVerifier,
                                   Instant.parse("2026-11-21T10:00:00Z"))));
       assertEquals(AccessFailure.Code.DUPLICATE_EMAIL, duplicate.code());

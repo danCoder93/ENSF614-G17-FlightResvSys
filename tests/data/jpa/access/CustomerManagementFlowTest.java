@@ -51,7 +51,7 @@ class CustomerManagementFlowTest {
               fixture.transactions,
               authenticated(4, UserRole.FLIGHT_AGENT),
               new AuthorizationPolicy());
-      assertEquals(5, staffService.listCustomers().size());
+      assertEquals(10, staffService.listCustomers().size());
       var staffDetails =
           new PersonalDetails(
               "Avery Assisted", "Morgan", "assisted@example.test", "+1 403 555 0100");
@@ -62,7 +62,7 @@ class CustomerManagementFlowTest {
 
       try (Connection connection = fixture.dataSource.getConnection()) {
         assertEquals(
-            "demo.customer01@flight-resv.test",
+            "avery.morgan@flight-resv.test",
             text(connection, "SELECT email_normalized FROM user_account WHERE account_id=1"));
         assertEquals(
             "pbkdf2-sha256$600000$7E6x0n_bMqAY_E1PRAJpTw$boM_mQ_u9oZYZ81ky2cZ-CBDRCG-aFwK2W5pq97CFAw",

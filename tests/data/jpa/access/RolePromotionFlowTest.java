@@ -39,7 +39,7 @@ class RolePromotionFlowTest {
       var login = customerAuth.beginLoginAttempt();
       var customerPrincipal =
           customerAuth.login(
-              login, "demo.customer01@flight-resv.test", "Demo-Customer-01-2026!".toCharArray());
+              login, "avery.morgan@flight-resv.test", "Demo-Customer-01-2026!".toCharArray());
       assertEquals(UserRole.CUSTOMER, customerPrincipal.role());
       List<String> reservationState =
           rows(
@@ -66,9 +66,7 @@ class RolePromotionFlowTest {
       assertEquals(
           new AuthenticatedPrincipal(1, UserRole.FLIGHT_AGENT),
           customerAuth.login(
-              nextLogin,
-              "demo.customer01@flight-resv.test",
-              "Demo-Customer-01-2026!".toCharArray()));
+              nextLogin, "avery.morgan@flight-resv.test", "Demo-Customer-01-2026!".toCharArray()));
       var elevated =
           roleService.promote(1, firstPromotion.version(), UserRole.SYSTEM_ADMINISTRATOR);
       assertEquals(UserRole.SYSTEM_ADMINISTRATOR, elevated.role());
