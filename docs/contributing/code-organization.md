@@ -1,4 +1,6 @@
-# Architecture and coding conventions
+# Code organization and conventions
+
+The [architecture overview](../design/architecture.md) describes system layers and design patterns. This guide focuses on source placement and implementation conventions.
 
 ## Package boundaries
 
@@ -34,3 +36,9 @@ Use lower-case package names, `UpperCamelCase` types, and `lowerCamelCase` metho
 Spotless applies the pinned Google Java Format version to Java files in `src/` and `tests/`. `.editorconfig` provides matching editor defaults.
 
 Create and update Swing components on the event-dispatch thread. Keep blocking database work off that thread. Record shared design decisions in [`docs/design/`](../design/).
+
+---
+
+## Related documentation
+
+[Documentation index](../README.md) · [Architecture overview](../design/architecture.md) · [Development workflow](./workflow.md) · [Project README](../../README.md)

@@ -1,10 +1,10 @@
-# Global baseline flight dataset
+# Demo data and scenarios
 
 ## Purpose
 
 The standalone application installs a connected global flight dataset on first database migration so instructors can evaluate flight search and related workflows without entering all reference data first. Each installation still has its own local SQLite database.
 
-The dataset is realistic in geography and shape, but it is not a live timetable or a copy of passenger records. Airport and airline identities are real. Flight instances, prices, aircraft registrations, and users are synthetic. Airline-to-route assignments are illustrative and must not be presented as current service.
+The flight dataset is realistic in geography and shape, but it is not a live timetable or a copy of passenger records. Airport and airline identities are real. Flight instances, prices, aircraft registrations, and users are synthetic. Airline-to-route assignments are illustrative and must not be presented as current service.
 
 ## Lifecycle
 
@@ -18,7 +18,7 @@ An application feature may edit, retire, disable, or remove a seeded record when
 
 V2 contains 41 airports, 21 airlines, 27 route-pair aircraft, 54 directional routes, and 54 representative flights. It also seeds 5 demo accounts, 3 customer profiles, 3 reservations, 5 reservation revisions, and 3 simulated payment attempts. Each route pair has one synthetic aircraft and one scheduled departure in each direction.
 
-The subsequent V3 access migration adds customer profiles and staff identities for the two seeded staff accounts. A fresh current database therefore has 5 customer profiles and 2 staff profiles; the V2 dataset and existing bookings remain unchanged.
+The subsequent V3 access migration replaces generic login addresses for the original five accounts with realistic fictional identities, adds customer profiles for the two original staff accounts, creates staff identities, and adds five more personas. A fresh current database therefore has 10 accounts and 10 customer profiles, including 6 customer-role accounts and 4 staff profiles; account IDs, credentials, and existing bookings remain unchanged.
 
 The 20 core airports are selected by ACI World's 2025 annual total passenger traffic ranking. Additional airports are route endpoints required by the selected high-volume corridors.
 
@@ -74,15 +74,20 @@ Airport time zones use IANA zone IDs. Local times should be derived from UTC ins
 
 ## Demo accounts and booking scenarios
 
-V2 creates three fictional customer accounts with linked profiles, one flight-agent account, and one administrator account. All account emails use the reserved .test domain, profiles contain no real contact details, and bookings contain no card numbers or other payment credentials.
+V2 creates three fictional customer accounts with linked profiles, one flight-agent account, and one administrator account. V3 replaces the original generic demo names and emails with fictional personas and adds five more: three customers, one flight agent, and one administrator. All account emails use the reserved .test domain, profiles contain no real contact details, and bookings contain no card numbers or other payment credentials.
 
-| Role | Email | Public demo password |
-| --- | --- | --- |
-| Customer | demo.customer01@flight-resv.test | Demo-Customer-01-2026! |
-| Customer | demo.customer02@flight-resv.test | Demo-Customer-02-2026! |
-| Customer | demo.customer03@flight-resv.test | Demo-Customer-03-2026! |
-| Flight agent | demo.agent@flight-resv.test | Demo-Agent-2026! |
-| System administrator | demo.admin@flight-resv.test | Demo-Admin-2026! |
+| Persona | Role | Email | Public demo password |
+| --- | --- | --- | --- |
+| Avery Morgan | Customer | avery.morgan@flight-resv.test | Demo-Customer-01-2026! |
+| Sam Rivera | Customer | sam.rivera@flight-resv.test | Demo-Customer-02-2026! |
+| Jordan Kim | Customer | jordan.kim@flight-resv.test | Demo-Customer-03-2026! |
+| Taylor Brooks | Flight agent | taylor.brooks@flight-resv.test | Demo-Agent-2026! |
+| Alex Chen | System administrator | alex.chen@flight-resv.test | Demo-Admin-2026! |
+| Maya Patel | Customer | maya.patel@flight-resv.test | Demo-Customer-04-2026! |
+| Luca Moretti | Customer | luca.moretti@flight-resv.test | Demo-Customer-05-2026! |
+| Nia Okafor | Customer | nia.okafor@flight-resv.test | Demo-Customer-06-2026! |
+| Sofia Chen | Flight agent | sofia.chen@flight-resv.test | Demo-Agent-02-2026! |
+| Daniel Ibrahim | System administrator | daniel.ibrahim@flight-resv.test | Demo-Admin-02-2026! |
 
 These credentials are intentionally public classroom fixtures for the standalone local database. They are not safe for deployment in a shared or externally accessible production environment. Sign in with them to use the current profile and customer-management screens; see [Accounts and profiles](../../README.md#accounts-and-profiles) for registration and role-specific actions.
 
@@ -98,7 +103,7 @@ Each booking has a creation revision. The confirmed and cancelled records have a
 
 The schema stores a customer profile and a reservation passenger count; it has no individual passenger entity or per-passenger identity fields. These records therefore exercise customer and booking history, not passenger-manifest management.
 
-The encoded `password_verifier` values use `pbkdf2-sha256$iterations$salt$derivedKey` and are supported by the implemented password adapter. See the [access design](./package-a-access.md#account-profile-and-session-model) for encoding parameters and credential handling. The selected PBKDF2 parameters follow the [OWASP Password Storage Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html).
+The encoded `password_verifier` values use `pbkdf2-sha256$iterations$salt$derivedKey` and are supported by the implemented password adapter. See the [accounts and access design](../design/features/accounts-and-access.md#account-profile-and-session-model) for encoding parameters and credential handling. The selected PBKDF2 parameters follow the [OWASP Password Storage Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html).
 
 V2 does not seed promotion content, monthly promotion selections, or display receipts.
 
@@ -116,3 +121,9 @@ The shared schema remains Flyway-owned, and Hibernate schema mutation remains di
 - Flight numbers, actual departure/arrival times, prices, and aircraft assignments are constructed sample data. They do not claim to reproduce an airline's published timetable.
 
 To change the baseline, add a later versioned migration. Preserve existing application records and describe the exact changes in that migration.
+
+---
+
+## Related documentation
+
+[Documentation index](../README.md) · [Accounts and access](../design/features/accounts-and-access.md) · [Data model](../design/data-model.md) · [Persistence development](../contributing/persistence.md) · [Migration catalogue](../../resources/db/migration/README.md)

@@ -25,3 +25,9 @@ Commit source, tests, runtime resources, build scripts, wrapper files, dependenc
 Application distributions require Java 21 on the target machine. A graphical desktop is required to launch the Swing app. After `installDist`, run `build/install/flight-reservation-system/bin/flight-reservation-system` on macOS/Linux or `build\install\flight-reservation-system\bin\flight-reservation-system.bat` in Windows PowerShell.
 
 The source ZIP contains build inputs, not generated application binaries; recipients build it locally with the Wrapper. Confirm any course-specific submission layout before handing it in.
+
+---
+
+## Related documentation
+
+[Documentation index](../README.md) · [Development workflow](./workflow.md) · [Code organization](./code-organization.md) · [Project README](../../README.md)
