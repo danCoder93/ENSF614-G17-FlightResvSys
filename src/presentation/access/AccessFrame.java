@@ -4,12 +4,16 @@ import business.application.access.AuthenticationService;
 import business.application.access.CustomerService;
 import business.application.access.RegistrationService;
 import business.application.access.RoleManagementService;
+import business.application.promotion.PromotionService;
 import business.domain.access.AuthenticatedPrincipal;
 import business.interfaces.access.CurrentSession;
 import java.awt.BorderLayout;
 import java.awt.CardLayout;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
+import java.awt.event.WindowFocusListener;
+import java.time.Clock;
+import java.time.Duration;
 import java.util.Arrays;
 import java.util.Objects;
 import java.util.concurrent.Callable;
@@ -35,7 +39,10 @@ public final class AccessFrame extends JFrame {
   private final CustomerService customers;
   private final RoleManagementService roleManagement;
   private final CurrentSession session;
-  private final Runnable closeInfrastructure;
+  private final PromotionDeliveryQueue promotionDeliveries;
+  private final PromotionNotificationController promotionController;
+  private final AccessLifecycleCoordinator lifecycle;
+  private final javax.swing.Timer promotionMonthTimer;
   private final AccessTasks tasks;
   private final CardLayout cardLayout = new CardLayout();
   private final JPanel cards = new JPanel(cardLayout);
@@ -43,6 +50,9 @@ public final class AccessFrame extends JFrame {
   private final RegistrationPanel registrationPanel;
   private final JButton logout = new JButton("Log out");
   private final JLabel globalStatus = new JLabel(" ");
+  private AccessTasks.State accessTaskState = new AccessTasks.State(false, false);
+  private PromotionDeliveryQueue.ReceiptState receiptState =
+      new PromotionDeliveryQueue.ReceiptState(0, 0, 0, true);
   private JPanel homePanel;
   private JTabbedPane tabs;
   private MyProfilePanel myProfilePanel;
@@ -50,6 +60,7 @@ public final class AccessFrame extends JFrame {
   private ManageUsersPanel manageUsersPanel;
   private boolean assistedRegistration;
   private boolean shuttingDown;
+  private boolean logoutDraining;
   private long homeGeneration;
 
   public AccessFrame(
@@ -58,7 +69,12 @@ public final class AccessFrame extends JFrame {
       CustomerService customers,
       RoleManagementService roleManagement,
       CurrentSession session,
-      Runnable closeInfrastructure) {
+      AccessTasks tasks,
+      PromotionService promotions,
+      PromotionDeliveryQueue promotionDeliveries,
+      Clock promotionClock,
+      ApplicationShutdownCoordinator shutdownCoordinator,
+      String initialStatus) {
     super("Flight Reservation System");
     if (!SwingUtilities.isEventDispatchThread()) {
       throw new IllegalStateException("AccessFrame must be created on the event-dispatch thread.");
@@ -68,11 +84,25 @@ public final class AccessFrame extends JFrame {
     this.customers = Objects.requireNonNull(customers, "customers");
     this.roleManagement = Objects.requireNonNull(roleManagement, "roleManagement");
     this.session = Objects.requireNonNull(session, "session");
-    this.closeInfrastructure = Objects.requireNonNull(closeInfrastructure, "closeInfrastructure");
-    this.tasks = new AccessTasks(session);
+    this.tasks = Objects.requireNonNull(tasks, "tasks");
+    this.promotionDeliveries = Objects.requireNonNull(promotionDeliveries, "promotionDeliveries");
+    this.lifecycle =
+        new AccessLifecycleCoordinator(this.tasks, this.promotionDeliveries, shutdownCoordinator);
     this.loginPanel = new LoginPanel(this::submitLogin, this::showSelfRegistration);
     this.registrationPanel =
         new RegistrationPanel(this::submitRegistration, this::backFromRegistration);
+    PromotionNotificationDialog promotionDialog = new PromotionNotificationDialog(this);
+    this.promotionController =
+        new PromotionNotificationController(
+            Objects.requireNonNull(promotions, "promotions"),
+            this.session,
+            this.tasks,
+            this.promotionDeliveries,
+            Objects.requireNonNull(promotionClock, "promotionClock"),
+            promotionDialog,
+            globalStatus::setText);
+    this.promotionMonthTimer =
+        new javax.swing.Timer(30_000, event -> promotionController.onMonthTick());
 
     cards.add(loginPanel, LOGIN_CARD);
     cards.add(registrationPanel, REGISTRATION_CARD);
@@ -89,7 +119,12 @@ public final class AccessFrame extends JFrame {
     setDefaultCloseOperation(JFrame.DO_NOTHING_ON_CLOSE);
     setSize(960, 650);
     setLocationRelativeTo(null);
-    tasks.addStateListener(this::updateBusyState);
+    tasks.addStateListener(
+        state -> {
+          accessTaskState = state;
+          updateBusyState(state);
+        });
+    promotionDeliveries.addStateListener(this::updateReceiptState);
     addWindowListener(
         new WindowAdapter() {
           @Override
@@ -97,11 +132,31 @@ public final class AccessFrame extends JFrame {
             beginShutdown();
           }
         });
+    addWindowFocusListener(promotionFocusListener(promotionController::onFocusRegained));
     showLogin(null);
+    if (initialStatus != null && !initialStatus.isBlank()) {
+      globalStatus.setText(initialStatus);
+    }
   }
 
   public void showWindow() {
     setVisible(true);
+    promotionMonthTimer.start();
+  }
+
+  static WindowFocusListener promotionFocusListener(Runnable onFocusRegained) {
+    Objects.requireNonNull(onFocusRegained, "onFocusRegained");
+    return new WindowFocusListener() {
+      @Override
+      public void windowGainedFocus(java.awt.event.WindowEvent event) {
+        onFocusRegained.run();
+      }
+
+      @Override
+      public void windowLostFocus(java.awt.event.WindowEvent event) {
+        // Promotion checks are triggered only when the application regains focus.
+      }
+    };
   }
 
   private void submitLogin(String email, char[] password) {
@@ -230,7 +285,11 @@ public final class AccessFrame extends JFrame {
             loadAccounts();
           }
         });
-    SwingUtilities.invokeLater(this::loadSelectedSection);
+    SwingUtilities.invokeLater(
+        () -> {
+          loadSelectedSection();
+          promotionController.onSessionReady();
+        });
   }
 
   private void showHomeForCustomers() {
@@ -375,35 +434,75 @@ public final class AccessFrame extends JFrame {
   }
 
   private void logOut() {
-    if (!AccessNavigation.canLogout(session.principal().orElse(null), tasks.mutationRunning())) {
+    if (logoutDraining
+        || !AccessNavigation.canLogout(session.principal().orElse(null), tasks.mutationRunning())) {
       return;
     }
+    logoutDraining = true;
+    promotionController.suspendPresentation();
     authentication.logout();
     registrationPanel.clearSecrets();
-    showLogin(null);
+    logout.setEnabled(false);
+    if (tabs != null) {
+      tabs.setEnabled(false);
+    }
+    globalStatus.setText("Finishing saved promotion updates...");
+    Thread.ofPlatform()
+        .name("package-a-logout-drain")
+        .start(
+            () -> {
+              AccessLifecycleCoordinator.LogoutResult drain =
+                  lifecycle.drainForLogout(Duration.ofSeconds(5));
+              SwingUtilities.invokeLater(
+                  () -> {
+                    logoutDraining = false;
+                    showLogin(null);
+                    if (!drain.accessIdle()
+                        || drain.receiptFailure() != null
+                        || drain.receiptDrain() != null
+                            && (drain.receiptDrain().failed() > 0
+                                || drain.receiptDrain().timedOut())) {
+                      globalStatus.setText(
+                          "Some promotion display updates remain unsaved and may be shown again.");
+                    } else {
+                      globalStatus.setText(" ");
+                    }
+                  });
+            });
   }
 
   private void updateBusyState(AccessTasks.State state) {
-    loginPanel.setBusy(state.busy());
-    registrationPanel.setBusy(state.busy());
+    boolean receiptBusy = receiptState.waiting() > 0 || receiptState.inFlight() > 0;
+    boolean busy = state.busy() || receiptBusy;
+    loginPanel.setBusy(busy);
+    registrationPanel.setBusy(busy);
     if (myProfilePanel != null) {
-      myProfilePanel.setBusy(state.busy());
+      myProfilePanel.setBusy(busy);
     }
     if (customersPanel != null) {
-      customersPanel.setBusy(state.busy());
+      customersPanel.setBusy(busy);
     }
     if (manageUsersPanel != null) {
-      manageUsersPanel.setBusy(state.busy());
+      manageUsersPanel.setBusy(busy);
     }
     if (tabs != null) {
-      tabs.setEnabled(!state.busy());
+      tabs.setEnabled(!busy && !logoutDraining && !shuttingDown);
     }
     logout.setEnabled(
-        AccessNavigation.canLogout(session.principal().orElse(null), state.mutationRunning()));
+        !logoutDraining
+            && !shuttingDown
+            && AccessNavigation.canLogout(
+                session.principal().orElse(null), state.mutationRunning() || receiptBusy));
+  }
+
+  private void updateReceiptState(PromotionDeliveryQueue.ReceiptState state) {
+    receiptState = state;
+    updateBusyState(accessTaskState);
   }
 
   private void removeHome() {
     if (homePanel != null) {
+      promotionController.suspendPresentation();
       cards.remove(homePanel);
       homePanel = null;
       tabs = null;
@@ -418,25 +517,40 @@ public final class AccessFrame extends JFrame {
       return;
     }
     shuttingDown = true;
-    tasks.stopAccepting();
+    promotionMonthTimer.stop();
+    promotionController.suspendPresentation();
     authentication.logout();
     registrationPanel.clearForm();
-    setEnabled(false);
+    logout.setEnabled(false);
+    if (tabs != null) {
+      tabs.setEnabled(false);
+    }
+    globalStatus.setText("Closing the application safely...");
     Thread.ofPlatform()
         .name("package-a-access-shutdown")
         .start(
             () -> {
               try {
-                tasks.close();
-                closeInfrastructure.run();
+                ApplicationShutdownCoordinator.ShutdownResult result =
+                    lifecycle.shutdown(
+                        Duration.ofSeconds(5),
+                        message -> SwingUtilities.invokeLater(() -> globalStatus.setText(message)));
+                PromotionDeliveryQueue.FlushResult receiptDrain = result.receiptDrain();
+                if (!result.accessIdleBeforeDeadline()
+                    || result.receiptFailure() != null
+                    || receiptDrain != null
+                        && (receiptDrain.failed() > 0 || receiptDrain.outstanding() > 0)) {
+                  LOGGER.log(
+                      Level.WARNING,
+                      "Application closed with unsaved promotion receipts or timed-out work");
+                }
               } catch (RuntimeException exception) {
                 LOGGER.log(
                     Level.WARNING,
                     "Application shutdown failed: {0}",
                     exception.getClass().getSimpleName());
-              } finally {
-                SwingUtilities.invokeLater(this::dispose);
               }
+              SwingUtilities.invokeLater(this::dispose);
             });
   }
 }

@@ -2,7 +2,7 @@
 
 A standalone desktop flight reservation project using Java 21, Swing/FlatLaf, SQLite, Flyway, and Hibernate/JPA.
 
-**Current status:** Package A provides customer registration, sign-in/out, customer profile management, staff-assisted registration, administrator role promotion, and a shared role-aware Swing window. Flight search, bookings, payments, and flight administration remain with Packages B–D.
+**Current status:** The application provides customer registration, sign-in/out, customer profile management, staff-assisted registration, administrator role promotion, monthly promotional news, and a shared role-aware Swing window.
 
 ## Quick start
 
@@ -43,12 +43,11 @@ Startup updates an existing database before opening the login screen. Keep your 
 Each application launch opens the login screen. For the course demonstration, use the seeded administrator account:
 
 ```text
-Email:    demo.admin@flight-resv.test
+Email:    alex.chen@flight-resv.test
 Password: Demo-Admin-2026!
 ```
 
-Other demonstration accounts and example bookings are listed in the [baseline dataset guide](./docs/design/global-baseline-dataset.md#demo-accounts-and-booking-scenarios).
-
+Other demonstration accounts and example bookings are listed in [Demo data](./docs/reference/demo-data.md#demo-accounts-and-booking-scenarios).
 
 ## Repository guide
 
@@ -58,8 +57,18 @@ Other demonstration accounts and example bookings are listed in the [baseline da
 | [resources/](./resources/) | Runtime resources, migration scripts, and the JPA descriptor template |
 | [tests/](./tests/) | JUnit tests; future fixtures belong in `tests/resources/` |
 | [buildSrc/](./buildSrc/) | Gradle task code that generates JPA registration metadata |
-| [docs/](./docs/) | Contributor guides under `contributing/` and shared design documents under `design/` |
+| [docs/](./docs/) | Development guides, system and feature design, UML sources, and reference material |
 
-The [contributor guide](./CONTRIBUTING.md) is the entry point for development, architecture, persistence, and packaging guidance.
+## Project documentation
 
-The [shared persistence design](./docs/design/shared-persistence-design.md) records the conceptual and logical models and traces them to the project requirements and UML inputs. The [Package A access design](./docs/design/package-a-access.md) documents the implemented authentication and customer-management integration.
+Browse the complete [documentation index](./docs/README.md).
+
+| Area | Documentation |
+| --- | --- |
+| Contributing | [Development workflow](./docs/contributing/workflow.md), [code organization and conventions](./docs/contributing/code-organization.md), [persistence development](./docs/contributing/persistence.md), and [packaging](./docs/contributing/packaging.md) |
+| System design | [Architecture overview](./docs/design/architecture.md) and [data model](./docs/design/data-model.md) |
+| Feature design | [Accounts and access](./docs/design/features/accounts-and-access.md) and [monthly promotions](./docs/design/features/monthly-promotions.md) |
+| UML | [Diagram source and export conventions](./docs/design/uml/README.md) |
+| Reference | [Demo data and scenarios](./docs/reference/demo-data.md) and [database migration catalogue](./resources/db/migration/README.md) |
+
+See the [contributor guide](./CONTRIBUTING.md) for the recommended development entry point.

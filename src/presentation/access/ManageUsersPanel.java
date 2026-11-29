@@ -38,7 +38,9 @@ public final class ManageUsersPanel extends JPanel {
     accounts.setName("manage-users.list");
     accounts.setCellRenderer(
         (list, value, index, isSelected, cellHasFocus) -> {
-          JLabel label = new JLabel(value.emailNormalized() + " — " + value.role());
+          JLabel label =
+              new JLabel(
+                  LiteralText.escapeForSwingHtml(value.emailNormalized() + " — " + value.role()));
           label.setOpaque(true);
           if (isSelected) {
             label.setBackground(list.getSelectionBackground());

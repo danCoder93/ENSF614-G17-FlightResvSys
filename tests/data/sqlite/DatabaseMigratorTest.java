@@ -23,13 +23,19 @@ class DatabaseMigratorTest {
             statement.executeQuery(
                 "SELECT version FROM flyway_schema_history WHERE success=1 ORDER BY installed_rank DESC LIMIT 1")) {
       result.next();
-      assertEquals("3", result.getString(1));
+      assertEquals("4", result.getString(1));
     }
     try (Connection connection = dataSource.getConnection();
         Statement statement = connection.createStatement();
         ResultSet result = statement.executeQuery("SELECT count(*) FROM customer_profile")) {
       result.next();
-      assertEquals(5, result.getInt(1));
+      assertEquals(10, result.getInt(1));
+    }
+    try (Connection connection = dataSource.getConnection();
+        Statement statement = connection.createStatement();
+        ResultSet result = statement.executeQuery("SELECT count(*) FROM promotion")) {
+      result.next();
+      assertEquals(12, result.getInt(1));
     }
   }
 }

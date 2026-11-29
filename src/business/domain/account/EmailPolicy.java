@@ -8,8 +8,8 @@ public final class EmailPolicy {
   private EmailPolicy() {}
 
   public static String normalizeLogin(String email) {
-    String value = validate(email, "email").toLowerCase(java.util.Locale.ROOT);
-    return value;
+    String canonical = validate(email, "email").toLowerCase(java.util.Locale.ROOT);
+    return validate(canonical, "email");
   }
 
   public static String contactEmail(String email) {

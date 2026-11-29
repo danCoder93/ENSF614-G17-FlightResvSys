@@ -10,4 +10,7 @@ public interface CurrentSession {
   AuthenticatedPrincipal requirePrincipal();
 
   long generation();
+
+  /** Atomically checks the login generation and principal snapshot. */
+  boolean isCurrent(long generation, AuthenticatedPrincipal expectedPrincipal);
 }

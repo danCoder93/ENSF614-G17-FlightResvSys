@@ -1,6 +1,6 @@
 # Example: domain-to-persistence mapping
 
-This page follows the implemented login and registration paths. Use it as a concrete example of the project's layer boundaries; the [access design](../design/package-a-access.md) covers account/profile policy and integration with other features.
+This page follows the implemented login and registration paths. Use it as a concrete example of the project's layer boundaries; the [accounts and access design](../design/features/accounts-and-access.md) covers account/profile policy and integration with other features.
 
 ## Architectural flow
 
@@ -77,7 +77,7 @@ return transactions.execute(scope -> {
 
 The repositories persist `UserAccountEntity` and `CustomerProfileEntity` in the same context. A failure rolls back both writes. Registration always assigns the Customer role; administrator promotion is a separate operation. Profile updates accept only `PersonalDetails` and the displayed version, keeping credentials and role changes outside the edit command.
 
-Do not edit JPA annotations as a substitute for changing the physical schema. Flyway owns schema changes, including [V3's profile and staff upgrade](../../src/data/sqlite/migration/V3__require_profiles_and_add_staff.java); Hibernate schema mutation remains disabled.
+Do not edit JPA annotations as a substitute for changing the physical schema. Flyway owns schema changes;
 
 ## Apply this pattern to another table
 
@@ -89,3 +89,9 @@ request/domain model -> business repository port -> data adapter + mapper
 ```
 
 The feature owner defines the domain object and repository contract. The data adapter translates between that contract and the entity. The entity maps the migrations. Row-level rules belong in database constraints where possible; multi-row business rules belong in the use case's transaction. See the [persistence guide](./persistence.md) for shared migration and transaction conventions.
+
+---
+
+## Related documentation
+
+[Documentation index](../README.md) · [Accounts and access](../design/features/accounts-and-access.md) · [Code organization](./code-organization.md) · [Persistence development](./persistence.md) · [Data model](../design/data-model.md)

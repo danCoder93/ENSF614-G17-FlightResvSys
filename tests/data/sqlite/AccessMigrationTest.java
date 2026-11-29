@@ -5,7 +5,6 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import data.sqlite.migration.V3__require_profiles_and_add_staff;
 import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.ResultSet;
@@ -44,9 +43,17 @@ class AccessMigrationTest {
     DatabaseMigrator.migrate(dataSource);
 
     try (Connection connection = dataSource.getConnection()) {
-      assertEquals(5, scalar(connection, "SELECT count(*) FROM user_account"));
-      assertEquals(5, scalar(connection, "SELECT count(*) FROM customer_profile"));
-      assertEquals(2, scalar(connection, "SELECT count(*) FROM staff_profile"));
+      assertEquals(10, scalar(connection, "SELECT count(*) FROM user_account"));
+      assertEquals(10, scalar(connection, "SELECT count(*) FROM customer_profile"));
+      assertEquals(4, scalar(connection, "SELECT count(*) FROM staff_profile"));
+      assertEquals(
+          "avery.morgan@flight-resv.test",
+          text(connection, "SELECT email_normalized FROM user_account WHERE account_id=1"));
+      assertEquals(
+          "taylor.brooks@flight-resv.test",
+          text(connection, "SELECT email_normalized FROM user_account WHERE account_id=4"));
+      assertEquals(
+          "Taylor", text(connection, "SELECT first_name FROM customer_profile WHERE account_id=4"));
       assertEquals(
           "Preserved@Example.Test",
           text(connection, "SELECT contact_email FROM customer_profile WHERE account_id=1"));
@@ -100,6 +107,67 @@ class AccessMigrationTest {
   }
 
   @Test
+  void rejectsMalformedAndWhitespaceContactEmailsBeforeRecordingVersionThree(@TempDir Path dir)
+      throws Exception {
+    String[] invalidEmails = {
+      "'person@bad!.test'",
+      "'person name@example.test'",
+      "'person'||char(28)||'@example.test'",
+      "'person'||char(8195)||'@example.test'"
+    };
+
+    for (int index = 0; index < invalidEmails.length; index++) {
+      SQLiteDataSource dataSource = dataSource(dir.resolve("invalid-contact-" + index + ".db"));
+      migrateToV2(dataSource);
+      try (Connection connection = dataSource.getConnection()) {
+        execute(
+            connection,
+            "UPDATE customer_profile SET contact_email="
+                + invalidEmails[index]
+                + " WHERE account_id=1");
+      }
+
+      RuntimeException failure =
+          assertThrows(RuntimeException.class, () -> DatabaseMigrator.migrate(dataSource));
+
+      assertTrue(causeMessages(failure).contains("invalid customer contact email"));
+      try (Connection connection = dataSource.getConnection()) {
+        assertEquals(
+            2,
+            scalar(
+                connection,
+                "SELECT version FROM flyway_schema_history WHERE success=1 "
+                    + "ORDER BY installed_rank DESC LIMIT 1"));
+      }
+    }
+  }
+
+  @Test
+  void preservesRuntimeSupportedUnicodeLoginAndContactEmails(@TempDir Path dir) throws Exception {
+    SQLiteDataSource dataSource = dataSource(dir.resolve("non-ascii-login.db"));
+    migrateToV2(dataSource);
+    try (Connection connection = dataSource.getConnection()) {
+      execute(
+          connection,
+          "UPDATE user_account SET email_normalized='person@éxample.test' WHERE account_id=1");
+      execute(
+          connection,
+          "UPDATE customer_profile SET contact_email='person@éxample.test' WHERE account_id=1");
+    }
+
+    DatabaseMigrator.migrate(dataSource);
+
+    try (Connection connection = dataSource.getConnection()) {
+      assertEquals(
+          "person@éxample.test",
+          text(connection, "SELECT email_normalized FROM user_account WHERE account_id=1"));
+      assertEquals(
+          "person@éxample.test",
+          text(connection, "SELECT contact_email FROM customer_profile WHERE account_id=1"));
+    }
+  }
+
+  @Test
   void rejectsUnlinkedLegacyProfileWithoutRecordingVersionThree(@TempDir Path dir)
       throws Exception {
     SQLiteDataSource dataSource = dataSource(dir.resolve("unlinked-profile.db"));
@@ -115,7 +183,10 @@ class AccessMigrationTest {
     RuntimeException failure =
         assertThrows(RuntimeException.class, () -> DatabaseMigrator.migrate(dataSource));
 
-    assertTrue(causeMessages(failure).contains("4"));
+    assertTrue(
+        causeMessages(failure)
+            .toLowerCase(java.util.Locale.ROOT)
+            .contains("unlinked customer profiles"));
     try (Connection connection = dataSource.getConnection()) {
       assertEquals(
           2,
@@ -147,7 +218,10 @@ class AccessMigrationTest {
     RuntimeException failure =
         assertThrows(RuntimeException.class, () -> DatabaseMigrator.migrate(dataSource));
 
-    assertTrue(causeMessages(failure).contains("99"));
+    assertTrue(
+        causeMessages(failure)
+            .toLowerCase(java.util.Locale.ROOT)
+            .contains("accounts without customer profiles"));
     try (Connection connection = dataSource.getConnection()) {
       assertEquals(
           2,
@@ -285,11 +359,7 @@ class AccessMigrationTest {
   }
 
   private static Flyway configuredFlyway(SQLiteDataSource dataSource) {
-    return Flyway.configure()
-        .dataSource(dataSource)
-        .locations("classpath:db/migration")
-        .javaMigrations(new V3__require_profiles_and_add_staff())
-        .load();
+    return Flyway.configure().dataSource(dataSource).locations("classpath:db/migration").load();
   }
 
   private static void assertTrigger(Connection connection, String triggerName) throws SQLException {

@@ -5,9 +5,13 @@ import data.jpa.LocalDateIsoConverter;
 import jakarta.persistence.Column;
 import jakarta.persistence.Convert;
 import jakarta.persistence.Entity;
+import jakarta.persistence.FetchType;
+import jakarta.persistence.ForeignKey;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import java.time.LocalDate;
 import java.util.Objects;
@@ -26,6 +30,18 @@ public class PromotionEntity extends VersionedEntity {
 
   @Column(name = "message", nullable = false, length = 4000, columnDefinition = "TEXT")
   private String message;
+
+  @Column(name = "coupon_code", length = 24, columnDefinition = "TEXT")
+  private String couponCode;
+
+  @Column(name = "discount_percent", columnDefinition = "INTEGER")
+  private Integer discountPercent;
+
+  @ManyToOne(fetch = FetchType.LAZY)
+  @JoinColumn(
+      name = "destination_airport_code",
+      foreignKey = @ForeignKey(name = "fk_promotion_destination_airport"))
+  private AirportEntity destinationAirport;
 
   @Convert(converter = LocalDateIsoConverter.class)
   @Column(name = "active_from", length = 10, columnDefinition = "TEXT")
@@ -60,6 +76,36 @@ public class PromotionEntity extends VersionedEntity {
 
   public String getMessage() {
     return message;
+  }
+
+  public String getCouponCode() {
+    return couponCode;
+  }
+
+  public Integer getDiscountPercent() {
+    return discountPercent;
+  }
+
+  public AirportEntity getDestinationAirport() {
+    return destinationAirport;
+  }
+
+  public void setCouponMetadata(
+      String couponCode, Integer discountPercent, AirportEntity destinationAirport) {
+    boolean hasCoupon = couponCode != null;
+    if (hasCoupon != (discountPercent != null) || hasCoupon != (destinationAirport != null)) {
+      throw new IllegalArgumentException(
+          "Coupon code, percentage, and destination must be supplied together");
+    }
+    if (hasCoupon
+        && (!couponCode.matches("[A-Z0-9]{3,24}")
+            || discountPercent < 1
+            || discountPercent > 100)) {
+      throw new IllegalArgumentException("Invalid promotion coupon metadata");
+    }
+    this.couponCode = couponCode;
+    this.discountPercent = discountPercent;
+    this.destinationAirport = destinationAirport;
   }
 
   public void setMessage(String message) {

@@ -18,3 +18,9 @@ Use the Gradle Wrapper from the repository root:
 Use `./gradlew spotlessCheck` to check formatting without changing files, and `./gradlew run` to launch the desktop app. In Windows PowerShell, replace `./gradlew` with `.\gradlew.bat`.
 
 Keep changes focused on the assigned feature. Include relevant tests and documentation when behavior changes, and coordinate shared contracts or schema changes with affected package owners.
+
+---
+
+## Related documentation
+
+[Documentation index](../README.md) · [Code organization](./code-organization.md) · [Dependencies and packaging](./packaging.md) · [Project README](../../README.md)
