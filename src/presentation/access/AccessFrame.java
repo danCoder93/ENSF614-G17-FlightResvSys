@@ -4,6 +4,7 @@ import business.application.access.AuthenticationService;
 import business.application.access.CustomerService;
 import business.application.access.RegistrationService;
 import business.application.access.RoleManagementService;
+import business.application.flight.FlightSearchService;
 import business.application.promotion.PromotionService;
 import business.domain.access.AuthenticatedPrincipal;
 import business.interfaces.access.CurrentSession;
@@ -26,6 +27,7 @@ import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JTabbedPane;
 import javax.swing.SwingUtilities;
+import presentation.flight.FlightsPanel;
 
 /** One shared Swing window for login, registration, and role-permitted Package A views. */
 public final class AccessFrame extends JFrame {
@@ -38,6 +40,7 @@ public final class AccessFrame extends JFrame {
   private final RegistrationService registration;
   private final CustomerService customers;
   private final RoleManagementService roleManagement;
+  private final FlightSearchService flights;
   private final CurrentSession session;
   private final PromotionDeliveryQueue promotionDeliveries;
   private final PromotionNotificationController promotionController;
@@ -56,6 +59,7 @@ public final class AccessFrame extends JFrame {
   private JPanel homePanel;
   private JTabbedPane tabs;
   private MyProfilePanel myProfilePanel;
+  private FlightsPanel flightsPanel;
   private CustomersPanel customersPanel;
   private ManageUsersPanel manageUsersPanel;
   private boolean assistedRegistration;
@@ -68,6 +72,7 @@ public final class AccessFrame extends JFrame {
       RegistrationService registration,
       CustomerService customers,
       RoleManagementService roleManagement,
+      FlightSearchService flights,
       CurrentSession session,
       AccessTasks tasks,
       PromotionService promotions,
@@ -83,6 +88,7 @@ public final class AccessFrame extends JFrame {
     this.registration = Objects.requireNonNull(registration, "registration");
     this.customers = Objects.requireNonNull(customers, "customers");
     this.roleManagement = Objects.requireNonNull(roleManagement, "roleManagement");
+    this.flights = Objects.requireNonNull(flights, "flights");
     this.session = Objects.requireNonNull(session, "session");
     this.tasks = Objects.requireNonNull(tasks, "tasks");
     this.promotionDeliveries = Objects.requireNonNull(promotionDeliveries, "promotionDeliveries");
@@ -246,6 +252,10 @@ public final class AccessFrame extends JFrame {
           myProfilePanel = createMyProfilePanel();
           tabs.addTab("My Profile", myProfilePanel);
         }
+        case FLIGHTS -> {
+          flightsPanel = createFlightsPanel();
+          tabs.addTab("Flights", flightsPanel);
+        }
         case CUSTOMERS -> {
           customersPanel = createCustomersPanel();
           tabs.addTab("Customers", customersPanel);
@@ -258,6 +268,11 @@ public final class AccessFrame extends JFrame {
     }
     switch (preferredSection) {
       case MY_PROFILE -> tabs.setSelectedComponent(myProfilePanel);
+      case FLIGHTS -> {
+        if (flightsPanel != null) {
+          tabs.setSelectedComponent(flightsPanel);
+        }
+      }
       case CUSTOMERS -> {
         if (customersPanel != null) {
           tabs.setSelectedComponent(customersPanel);
@@ -279,6 +294,8 @@ public final class AccessFrame extends JFrame {
         event -> {
           if (tabs.getSelectedComponent() == myProfilePanel) {
             loadMyProfile();
+          } else if (tabs.getSelectedComponent() == flightsPanel) {
+            loadFlights();
           } else if (tabs.getSelectedComponent() == customersPanel) {
             loadCustomers();
           } else if (tabs.getSelectedComponent() == manageUsersPanel) {
@@ -301,7 +318,9 @@ public final class AccessFrame extends JFrame {
     if (tabs == null) {
       return;
     }
-    if (tabs.getSelectedComponent() == customersPanel) {
+    if (tabs.getSelectedComponent() == flightsPanel) {
+      loadFlights();
+    } else if (tabs.getSelectedComponent() == customersPanel) {
       loadCustomers();
     } else if (tabs.getSelectedComponent() == manageUsersPanel) {
       loadAccounts();
@@ -326,6 +345,10 @@ public final class AccessFrame extends JFrame {
                 failure -> myProfilePanel.setStatus(AccessErrorMessages.forFailure(failure))),
         failure -> myProfilePanel.setStatus(AccessErrorMessages.forFailure(failure)),
         this::loadMyProfile);
+  }
+
+  private FlightsPanel createFlightsPanel() {
+    return new FlightsPanel(this::loadFlights);
   }
 
   private CustomersPanel createCustomersPanel() {
@@ -376,6 +399,18 @@ public final class AccessFrame extends JFrame {
         customers::getMyProfileView,
         myProfilePanel::display,
         failure -> myProfilePanel.setStatus(AccessErrorMessages.forFailure(failure)));
+  }
+
+  private void loadFlights() {
+    if (flightsPanel == null) {
+      return;
+    }
+    submit(
+        homeGeneration,
+        false,
+        flights::listScheduledFlights,
+        flightsPanel::showFlights,
+        failure -> flightsPanel.setStatus(AccessErrorMessages.forFailure(failure)));
   }
 
   private void loadCustomers() {
@@ -479,6 +514,9 @@ public final class AccessFrame extends JFrame {
     if (myProfilePanel != null) {
       myProfilePanel.setBusy(busy);
     }
+    if (flightsPanel != null) {
+      flightsPanel.setBusy(busy);
+    }
     if (customersPanel != null) {
       customersPanel.setBusy(busy);
     }
@@ -507,6 +545,7 @@ public final class AccessFrame extends JFrame {
       homePanel = null;
       tabs = null;
       myProfilePanel = null;
+      flightsPanel = null;
       customersPanel = null;
       manageUsersPanel = null;
     }
