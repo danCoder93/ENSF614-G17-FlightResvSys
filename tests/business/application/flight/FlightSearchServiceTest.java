@@ -2,6 +2,7 @@ package business.application.flight;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import business.application.access.SessionManager;
 import business.domain.access.AccessFailure;
@@ -9,6 +10,8 @@ import business.domain.access.AuthenticatedPrincipal;
 import business.domain.access.AuthorizationPolicy;
 import business.domain.account.UserRole;
 import business.domain.flight.DepartureTimeSortStrategy;
+import business.domain.flight.FlightDetails;
+import business.domain.flight.FlightScheduleStatus;
 import business.domain.flight.FlightSearchCriteria;
 import business.domain.flight.FlightSortStrategy;
 import business.domain.flight.FlightSummary;
@@ -21,15 +24,17 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 
 class FlightSearchServiceTest {
   @Test
-  void rejectsUnauthenticatedListingAndSearch() {
+  void rejectsUnauthenticatedListingSearchAndDetails() {
     SessionManager session = new SessionManager();
     FlightSearchService service =
-        new FlightSearchService(inMemory(List.of(), null), session, new AuthorizationPolicy());
+        new FlightSearchService(
+            inMemory(List.of(), null, null), session, new AuthorizationPolicy());
 
     AccessFailure listFailure = assertThrows(AccessFailure.class, service::listScheduledFlights);
     assertEquals(AccessFailure.Code.FORBIDDEN, listFailure.code());
@@ -41,11 +46,18 @@ class FlightSearchServiceTest {
                 service.searchFlights(
                     FlightSearchCriteria.parse("YVR", null, null, null), new PriceSortStrategy()));
     assertEquals(AccessFailure.Code.FORBIDDEN, searchFailure.code());
+
+    AccessFailure detailsFailure =
+        assertThrows(AccessFailure.class, () -> service.getFlightDetails(1));
+    assertEquals(AccessFailure.Code.FORBIDDEN, detailsFailure.code());
   }
 
   @Test
-  void allowsCustomerAgentAndAdminToSearchFlightsAndForwardsCriteria() {
+  void allowsCustomerAgentAndAdminToSearchAndViewFlightDetails() {
     FlightSummary sample = sampleFlight(1, "AC112", "2026-12-15T16:00:00Z", 49800);
+    FlightDetails sampleDetails =
+        new FlightDetails(
+            sample, "Boeing 787-9", "DEMO-YVR-YYZ", 3_350_000L, FlightScheduleStatus.SCHEDULED);
     FlightSearchCriteria criteria =
         new FlightSearchCriteria("YVR", "YYZ", LocalDate.of(2026, 12, 15), "AC");
 
@@ -56,12 +68,17 @@ class FlightSearchServiceTest {
       AtomicReference<FlightSearchCriteria> received = new AtomicReference<>();
       FlightSearchService service =
           new FlightSearchService(
-              inMemory(List.of(sample), received), session, new AuthorizationPolicy());
+              inMemory(List.of(sample), received, sampleDetails),
+              session,
+              new AuthorizationPolicy());
 
       assertEquals(List.of(sample), service.searchFlights(criteria));
       assertEquals(criteria, received.get());
       assertEquals(List.of(sample), service.listScheduledFlights());
       assertEquals(FlightSearchCriteria.empty(), received.get());
+      assertEquals(Optional.of(sampleDetails), service.getFlightDetails(1));
+      assertTrue(service.getFlightDetails(999).isEmpty());
+      assertTrue(service.getFlightDetails(0).isEmpty());
     }
   }
 
@@ -74,7 +91,9 @@ class FlightSearchServiceTest {
     session.establishIfCurrent(attempt, new AuthenticatedPrincipal(10, UserRole.CUSTOMER));
     FlightSearchService service =
         new FlightSearchService(
-            inMemory(List.of(lateCheap, earlyExpensive), null), session, new AuthorizationPolicy());
+            inMemory(List.of(lateCheap, earlyExpensive), null, null),
+            session,
+            new AuthorizationPolicy());
 
     assertEquals(
         List.of(earlyExpensive, lateCheap),
@@ -116,13 +135,26 @@ class FlightSearchServiceTest {
   }
 
   private static TransactionBoundary<FlightRepositoryScope> inMemory(
-      List<FlightSummary> flights, AtomicReference<FlightSearchCriteria> receivedCriteria) {
+      List<FlightSummary> flights,
+      AtomicReference<FlightSearchCriteria> receivedCriteria,
+      FlightDetails details) {
     FlightQueryRepository repository =
-        criteria -> {
-          if (receivedCriteria != null) {
-            receivedCriteria.set(criteria);
+        new FlightQueryRepository() {
+          @Override
+          public List<FlightSummary> searchScheduledFlights(FlightSearchCriteria criteria) {
+            if (receivedCriteria != null) {
+              receivedCriteria.set(criteria);
+            }
+            return flights;
           }
-          return flights;
+
+          @Override
+          public Optional<FlightDetails> findFlightDetailsById(long flightId) {
+            if (details != null && details.summary().flightId() == flightId) {
+              return Optional.of(details);
+            }
+            return Optional.empty();
+          }
         };
     FlightRepositoryScope scope = () -> repository;
     return new TransactionBoundary<>() {

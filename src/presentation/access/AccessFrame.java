@@ -350,7 +350,7 @@ public final class AccessFrame extends JFrame {
   }
 
   private FlightsPanel createFlightsPanel() {
-    return new FlightsPanel(this::searchFlights);
+    return new FlightsPanel(this::searchFlights, this::loadFlightDetails);
   }
 
   private CustomersPanel createCustomersPanel() {
@@ -421,6 +421,20 @@ public final class AccessFrame extends JFrame {
         false,
         () -> flights.searchFlights(requested, strategy),
         results -> flightsPanel.showFlights(results, !requested.isEmpty()),
+        failure -> flightsPanel.setStatus(AccessErrorMessages.forFailure(failure)));
+  }
+
+  private void loadFlightDetails(long flightId) {
+    if (flightsPanel == null) {
+      return;
+    }
+    submit(
+        homeGeneration,
+        false,
+        () -> flights.getFlightDetails(flightId),
+        details ->
+            details.ifPresentOrElse(
+                flightsPanel::showFlightDetails, flightsPanel::showFlightUnavailable),
         failure -> flightsPanel.setStatus(AccessErrorMessages.forFailure(failure)));
   }
 

@@ -4,6 +4,7 @@ import business.domain.access.AuthenticatedPrincipal;
 import business.domain.access.AuthorizationPolicy;
 import business.domain.access.Permission;
 import business.domain.flight.DepartureTimeSortStrategy;
+import business.domain.flight.FlightDetails;
 import business.domain.flight.FlightSearchCriteria;
 import business.domain.flight.FlightSortStrategy;
 import business.domain.flight.FlightSummary;
@@ -12,6 +13,7 @@ import business.interfaces.flight.FlightRepositoryScope;
 import business.interfaces.persistence.TransactionBoundary;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 
 // Adapter Pattern: Client | Strategy Pattern: Context
 /** Coordinates authorized flight viewing and search use cases. */
@@ -48,5 +50,14 @@ public final class FlightSearchService {
     List<FlightSummary> matches =
         transactions.execute(scope -> scope.flights().searchScheduledFlights(criteria));
     return List.copyOf(sortStrategy.sort(matches));
+  }
+
+  public Optional<FlightDetails> getFlightDetails(long flightId) {
+    AuthenticatedPrincipal principal = session.requirePrincipal();
+    authorization.require(principal, Permission.VIEW_FLIGHT_DETAILS);
+    if (flightId <= 0) {
+      return Optional.empty();
+    }
+    return transactions.execute(scope -> scope.flights().findFlightDetailsById(flightId));
   }
 }

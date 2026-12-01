@@ -1,25 +1,32 @@
 package presentation.flight;
 
 import business.domain.flight.DepartureTimeSortStrategy;
+import business.domain.flight.FlightDetails;
+import business.domain.flight.FlightScheduleStatus;
 import business.domain.flight.FlightSearchCriteria;
 import business.domain.flight.FlightSortStrategy;
 import business.domain.flight.FlightSummary;
 import business.domain.flight.PriceSortStrategy;
 import java.awt.BorderLayout;
+import java.awt.Color;
 import java.awt.Component;
 import java.awt.FlowLayout;
+import java.awt.Font;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.Insets;
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.Currency;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.function.BiConsumer;
+import java.util.function.LongConsumer;
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
 import javax.swing.JComboBox;
@@ -33,13 +40,18 @@ import javax.swing.ListSelectionModel;
 import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.DefaultTableModel;
 
-/** Flight search, sorting, and read-only results table for authorized users. */
+/** Flight search, sorting, details view, and seat-availability check for authorized users. */
 public final class FlightsPanel extends JPanel {
   private static final DateTimeFormatter LOCAL_TIME_FORMAT =
       DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm z", Locale.ROOT);
   private static final String[] COLUMNS = {
     "Flight", "Airline", "Route", "Departure (Local)", "Arrival (Local)", "Fare", "Seats Left"
   };
+  private static final String EMPTY_DETAIL = "-";
+  private static final String SELECT_PROMPT =
+      "Select a flight above to view full details and check seat availability.";
+  private static final Color AVAILABLE_COLOR = new Color(22, 115, 58);
+  private static final Color WARNING_COLOR = new Color(180, 35, 24);
 
   private final DefaultTableModel model =
       new DefaultTableModel(COLUMNS, 0) {
@@ -60,14 +72,29 @@ public final class FlightsPanel extends JPanel {
   private final JButton search = new JButton("Search");
   private final JButton clear = new JButton("Clear");
   private final JTable table = new JTable(model);
+  private final JLabel detailFlight = detailValueLabel("flights.detail.flight");
+  private final JLabel detailStatus = detailValueLabel("flights.detail.status");
+  private final JLabel detailDeparture = detailValueLabel("flights.detail.departure");
+  private final JLabel detailArrival = detailValueLabel("flights.detail.arrival");
+  private final JLabel detailAircraft = detailValueLabel("flights.detail.aircraft");
+  private final JLabel detailDuration = detailValueLabel("flights.detail.duration");
+  private final JLabel detailFare = detailValueLabel("flights.detail.fare");
+  private final JLabel detailSeats = detailValueLabel("flights.detail.seats");
+  private final JLabel detailAvailability = detailValueLabel("flights.detail.availability");
+  private final Color defaultLabelColor = detailAvailability.getForeground();
   private final JButton refresh = new JButton("Refresh flights");
   private final JLabel status = new JLabel(" ");
   private final BiConsumer<FlightSearchCriteria, FlightSortStrategy> onSearch;
+  private final LongConsumer onSelectFlight;
+  private final List<FlightSummary> displayedFlights = new ArrayList<>();
   private FlightSearchCriteria activeCriteria = FlightSearchCriteria.empty();
   private boolean suppressSortAction;
+  private boolean suppressSelectionAction;
 
-  public FlightsPanel(BiConsumer<FlightSearchCriteria, FlightSortStrategy> onSearch) {
+  public FlightsPanel(
+      BiConsumer<FlightSearchCriteria, FlightSortStrategy> onSearch, LongConsumer onSelectFlight) {
     this.onSearch = Objects.requireNonNull(onSearch, "onSearch");
+    this.onSelectFlight = Objects.requireNonNull(onSelectFlight, "onSelectFlight");
     setLayout(new BorderLayout(12, 12));
     setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
 
@@ -78,7 +105,22 @@ public final class FlightsPanel extends JPanel {
     table.setFillsViewportHeight(true);
     table.getTableHeader().setReorderingAllowed(false);
     table.setDefaultRenderer(Object.class, new LiteralCellRenderer());
-    add(new JScrollPane(table), BorderLayout.CENTER);
+    table
+        .getSelectionModel()
+        .addListSelectionListener(
+            event -> {
+              if (!event.getValueIsAdjusting() && !suppressSelectionAction) {
+                int selectedRow = table.getSelectedRow();
+                if (selectedRow >= 0 && selectedRow < displayedFlights.size()) {
+                  this.onSelectFlight.accept(displayedFlights.get(selectedRow).flightId());
+                }
+              }
+            });
+
+    JPanel center = new JPanel(new BorderLayout(0, 10));
+    center.add(new JScrollPane(table), BorderLayout.CENTER);
+    center.add(buildDetailsPanel(), BorderLayout.SOUTH);
+    add(center, BorderLayout.CENTER);
 
     refresh.setName("flights.refresh");
     status.setName("flights.status");
@@ -93,6 +135,7 @@ public final class FlightsPanel extends JPanel {
     footer.add(status, BorderLayout.CENTER);
     add(footer, BorderLayout.SOUTH);
 
+    clearFlightDetails();
     setBusy(false);
   }
 
@@ -111,19 +154,19 @@ public final class FlightsPanel extends JPanel {
 
   public void showFlights(List<FlightSummary> flights, boolean filtered) {
     Objects.requireNonNull(flights, "flights");
-    model.setRowCount(0);
-    for (FlightSummary flight : flights) {
-      model.addRow(
-          new Object[] {
-            flight.flightNumber(),
-            flight.airlineName() + " (" + flight.airlineCode() + ")",
-            flight.originCode() + " -> " + flight.destinationCode(),
-            formatLocalTime(flight.departureAtUtc(), flight.originTimeZone()),
-            formatLocalTime(flight.arrivalAtUtc(), flight.destinationTimeZone()),
-            formatFare(flight.fareMinor(), flight.fareCurrency()),
-            flight.availableSeats() + " / " + flight.seatCapacity()
-          });
+    suppressSelectionAction = true;
+    try {
+      displayedFlights.clear();
+      displayedFlights.addAll(flights);
+      model.setRowCount(0);
+      for (FlightSummary flight : flights) {
+        model.addRow(toTableRow(flight));
+      }
+      table.clearSelection();
+    } finally {
+      suppressSelectionAction = false;
     }
+    clearFlightDetails();
     if (flights.isEmpty()) {
       setStatus(filtered ? "No matching flights." : "No scheduled flights available.");
     } else if (flights.size() == 1) {
@@ -134,6 +177,66 @@ public final class FlightsPanel extends JPanel {
               ? "Showing " + flights.size() + " matching flights."
               : "Showing " + flights.size() + " scheduled flights.");
     }
+  }
+
+  public void showFlightDetails(FlightDetails details) {
+    Objects.requireNonNull(details, "details");
+    FlightSummary summary = details.summary();
+    refreshDisplayedRow(summary);
+
+    detailFlight.setText(
+        summary.flightNumber()
+            + " - "
+            + summary.airlineName()
+            + " ("
+            + summary.airlineCode()
+            + ")");
+    detailStatus.setText(formatStatus(details.status()));
+    detailDeparture.setText(
+        summary.originCode()
+            + " ("
+            + summary.originName()
+            + ") - "
+            + formatLocalTime(summary.departureAtUtc(), summary.originTimeZone()));
+    detailArrival.setText(
+        summary.destinationCode()
+            + " ("
+            + summary.destinationName()
+            + ") - "
+            + formatLocalTime(summary.arrivalAtUtc(), summary.destinationTimeZone()));
+    detailAircraft.setText(formatAircraft(details.aircraftModel(), details.aircraftRegistration()));
+    detailDuration.setText(formatDuration(details.duration(), details.routeDistanceMeters()));
+    detailFare.setText(formatFare(summary.fareMinor(), summary.fareCurrency()));
+    detailSeats.setText(summary.availableSeats() + " / " + summary.seatCapacity() + " available");
+
+    if (details.isBookable()) {
+      detailAvailability.setForeground(AVAILABLE_COLOR);
+      detailAvailability.setText(
+          "Seats available (" + summary.availableSeats() + " left). Ready to proceed to booking.");
+      setStatus("Flight " + summary.flightNumber() + " selected.");
+    } else if (!details.hasAvailableSeats()) {
+      detailAvailability.setForeground(WARNING_COLOR);
+      detailAvailability.setText(
+          "Warning: This flight is full (0 seats available). Please select another flight.");
+      setStatus("Flight " + summary.flightNumber() + " is full. Please select another flight.");
+    } else {
+      detailAvailability.setForeground(WARNING_COLOR);
+      detailAvailability.setText(
+          "This flight is "
+              + formatStatus(details.status()).toLowerCase(Locale.ROOT)
+              + " and cannot be booked. Please select another flight.");
+      setStatus(
+          "Flight "
+              + summary.flightNumber()
+              + " is "
+              + formatStatus(details.status()).toLowerCase(Locale.ROOT)
+              + ".");
+    }
+  }
+
+  public void showFlightUnavailable() {
+    clearFlightDetails();
+    setStatus("Selected flight is no longer available. Refresh the list.");
   }
 
   public void setBusy(boolean busy) {
@@ -196,6 +299,62 @@ public final class FlightsPanel extends JPanel {
     return bar;
   }
 
+  private JPanel buildDetailsPanel() {
+    JPanel panel = new JPanel(new GridBagLayout());
+    panel.setBorder(
+        BorderFactory.createCompoundBorder(
+            BorderFactory.createTitledBorder("Flight Details"),
+            BorderFactory.createEmptyBorder(4, 8, 6, 8)));
+
+    addDetailPair(panel, 0, 0, "Flight:", detailFlight);
+    addDetailPair(panel, 2, 0, "Status:", detailStatus);
+    addDetailPair(panel, 0, 1, "Departure:", detailDeparture);
+    addDetailPair(panel, 2, 1, "Arrival:", detailArrival);
+    addDetailPair(panel, 0, 2, "Aircraft:", detailAircraft);
+    addDetailPair(panel, 2, 2, "Duration:", detailDuration);
+    addDetailPair(panel, 0, 3, "Fare:", detailFare);
+    addDetailPair(panel, 2, 3, "Seats:", detailSeats);
+
+    detailAvailability.setFont(detailAvailability.getFont().deriveFont(Font.BOLD));
+    GridBagConstraints bannerConstraints = new GridBagConstraints();
+    bannerConstraints.gridx = 0;
+    bannerConstraints.gridy = 4;
+    bannerConstraints.gridwidth = 4;
+    bannerConstraints.weightx = 1.0;
+    bannerConstraints.anchor = GridBagConstraints.WEST;
+    bannerConstraints.fill = GridBagConstraints.HORIZONTAL;
+    bannerConstraints.insets = new Insets(8, 0, 2, 0);
+    panel.add(detailAvailability, bannerConstraints);
+
+    return panel;
+  }
+
+  private void clearFlightDetails() {
+    detailFlight.setText(EMPTY_DETAIL);
+    detailStatus.setText(EMPTY_DETAIL);
+    detailDeparture.setText(EMPTY_DETAIL);
+    detailArrival.setText(EMPTY_DETAIL);
+    detailAircraft.setText(EMPTY_DETAIL);
+    detailDuration.setText(EMPTY_DETAIL);
+    detailFare.setText(EMPTY_DETAIL);
+    detailSeats.setText(EMPTY_DETAIL);
+    detailAvailability.setForeground(defaultLabelColor);
+    detailAvailability.setText(SELECT_PROMPT);
+  }
+
+  private void refreshDisplayedRow(FlightSummary summary) {
+    for (int index = 0; index < displayedFlights.size(); index++) {
+      if (displayedFlights.get(index).flightId() == summary.flightId()) {
+        displayedFlights.set(index, summary);
+        Object[] updated = toTableRow(summary);
+        for (int col = 0; col < updated.length; col++) {
+          model.setValueAt(updated[col], index, col);
+        }
+        break;
+      }
+    }
+  }
+
   private void submitSearch() {
     final FlightSearchCriteria criteria;
     try {
@@ -228,6 +387,18 @@ public final class FlightsPanel extends JPanel {
     onSearch.accept(activeCriteria, selectedSortStrategy());
   }
 
+  private static Object[] toTableRow(FlightSummary flight) {
+    return new Object[] {
+      flight.flightNumber(),
+      flight.airlineName() + " (" + flight.airlineCode() + ")",
+      flight.originCode() + " -> " + flight.destinationCode(),
+      formatLocalTime(flight.departureAtUtc(), flight.originTimeZone()),
+      formatLocalTime(flight.arrivalAtUtc(), flight.destinationTimeZone()),
+      formatFare(flight.fareMinor(), flight.fareCurrency()),
+      flight.availableSeats() + " / " + flight.seatCapacity()
+    };
+  }
+
   private static void addFilterPair(
       JPanel panel, int column, int row, String labelText, JTextField field) {
     GridBagConstraints labelConstraints = new GridBagConstraints();
@@ -244,6 +415,34 @@ public final class FlightsPanel extends JPanel {
     fieldConstraints.fill = GridBagConstraints.HORIZONTAL;
     fieldConstraints.insets = new Insets(4, 0, 4, 0);
     panel.add(field, fieldConstraints);
+  }
+
+  private static void addDetailPair(
+      JPanel panel, int column, int row, String labelText, JLabel valueLabel) {
+    GridBagConstraints labelConstraints = new GridBagConstraints();
+    labelConstraints.gridx = column;
+    labelConstraints.gridy = row;
+    labelConstraints.anchor = GridBagConstraints.WEST;
+    labelConstraints.insets = new Insets(2, column == 0 ? 0 : 16, 2, 6);
+    JLabel heading = new JLabel(labelText);
+    heading.setFont(heading.getFont().deriveFont(Font.BOLD));
+    panel.add(heading, labelConstraints);
+
+    GridBagConstraints valueConstraints = new GridBagConstraints();
+    valueConstraints.gridx = column + 1;
+    valueConstraints.gridy = row;
+    valueConstraints.weightx = 1.0;
+    valueConstraints.anchor = GridBagConstraints.WEST;
+    valueConstraints.fill = GridBagConstraints.HORIZONTAL;
+    valueConstraints.insets = new Insets(2, 0, 2, 0);
+    panel.add(valueLabel, valueConstraints);
+  }
+
+  private static JLabel detailValueLabel(String name) {
+    JLabel label = new JLabel(EMPTY_DETAIL);
+    label.setName(name);
+    label.putClientProperty("html.disable", Boolean.TRUE);
+    return label;
   }
 
   private static JTextField filterField(String name, String placeholder) {
@@ -266,6 +465,31 @@ public final class FlightsPanel extends JPanel {
     }
     BigDecimal amount = BigDecimal.valueOf(fareMinor, fractionDigits);
     return currencyCode + " " + amount.toPlainString();
+  }
+
+  static String formatAircraft(String model, String registration) {
+    return registration == null ? model : model + " (" + registration + ")";
+  }
+
+  static String formatDuration(Duration duration, Long distanceMeters) {
+    long totalMinutes = duration.toMinutes();
+    long hours = totalMinutes / 60;
+    long minutes = totalMinutes % 60;
+    String formattedTime = String.format(Locale.ROOT, "%dh %02dm", hours, minutes);
+    if (distanceMeters == null) {
+      return formattedTime;
+    }
+    long kilometers = Math.round(distanceMeters / 1000.0);
+    return String.format(Locale.ROOT, "%s (%,d km)", formattedTime, kilometers);
+  }
+
+  static String formatStatus(FlightScheduleStatus status) {
+    return switch (status) {
+      case SCHEDULED -> "Scheduled";
+      case CANCELLED -> "Cancelled";
+      case DEPARTED -> "Departed";
+      case COMPLETED -> "Completed";
+    };
   }
 
   /** User-selectable sort options backed by concrete FlightSortStrategy implementations. */

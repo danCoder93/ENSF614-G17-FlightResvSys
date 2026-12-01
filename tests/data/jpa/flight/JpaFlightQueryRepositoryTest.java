@@ -1,8 +1,11 @@
 package data.jpa.flight;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import business.domain.flight.FlightDetails;
+import business.domain.flight.FlightScheduleStatus;
 import business.domain.flight.FlightSearchCriteria;
 import business.domain.flight.FlightSummary;
 import business.interfaces.flight.FlightRepositoryScope;
@@ -146,6 +149,60 @@ class JpaFlightQueryRepositoryTest {
                           new FlightSearchCriteria(
                               "YVR", "YYZ", LocalDate.of(2026, 12, 16), null)));
       assertTrue(dec16.isEmpty());
+    }
+  }
+
+  @Test
+  void loadsFlightDetailsWithAircraftStatusAndDetectsFullFlight(@TempDir Path dir)
+      throws Exception {
+    try (Fixture fixture = fixture(dir.resolve("flights-details.db"))) {
+      FlightSummary ac112 =
+          fixture.transactions.execute(
+              scope ->
+                  findByNumber(
+                      scope
+                          .flights()
+                          .searchScheduledFlights(
+                              FlightSearchCriteria.parse("YVR", "YYZ", null, "AC")),
+                      "AC112"));
+
+      FlightDetails details =
+          fixture
+              .transactions
+              .execute(scope -> scope.flights().findFlightDetailsById(ac112.flightId()))
+              .orElseThrow();
+
+      assertEquals("Boeing 787-9", details.aircraftModel());
+      assertEquals("DEMO-YVR-YYZ", details.aircraftRegistration());
+      assertEquals(3_350_000L, details.routeDistanceMeters());
+      assertEquals(FlightScheduleStatus.SCHEDULED, details.status());
+      assertEquals(ac112.seatCapacity() - 1, details.summary().availableSeats());
+      assertTrue(details.hasAvailableSeats());
+      assertTrue(details.isBookable());
+
+      // Reduce seat_capacity to match the 1 active reservation so the flight becomes full.
+      try (Connection connection = fixture.dataSource.getConnection();
+          PreparedStatement statement =
+              connection.prepareStatement(
+                  "UPDATE flight SET seat_capacity = 1 WHERE flight_id = ?")) {
+        statement.setLong(1, ac112.flightId());
+        assertEquals(1, statement.executeUpdate());
+      }
+
+      FlightDetails fullDetails =
+          fixture
+              .transactions
+              .execute(scope -> scope.flights().findFlightDetailsById(ac112.flightId()))
+              .orElseThrow();
+      assertEquals(0, fullDetails.summary().availableSeats());
+      assertFalse(fullDetails.hasAvailableSeats());
+      assertFalse(fullDetails.isBookable());
+
+      assertTrue(
+          fixture
+              .transactions
+              .execute(scope -> scope.flights().findFlightDetailsById(999_999L))
+              .isEmpty());
     }
   }
 

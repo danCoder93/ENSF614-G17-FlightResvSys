@@ -7,6 +7,8 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import business.domain.flight.DepartureTimeSortStrategy;
+import business.domain.flight.FlightDetails;
+import business.domain.flight.FlightScheduleStatus;
 import business.domain.flight.FlightSearchCriteria;
 import business.domain.flight.FlightSortStrategy;
 import business.domain.flight.FlightSummary;
@@ -32,30 +34,15 @@ class FlightsPanelTest {
   @SuppressWarnings("unchecked")
   void populatesTableSubmitsFiltersAndAppliesSortDropdownSelections() throws Exception {
     List<SubmittedSearch> submitted = new ArrayList<>();
-    FlightSummary flight =
-        new FlightSummary(
-            1,
-            "AC112",
-            "AC",
-            "Air Canada",
-            "YVR",
-            "Vancouver International Airport",
-            ZoneId.of("America/Vancouver"),
-            "YYZ",
-            "Toronto Pearson International Airport",
-            ZoneId.of("America/Toronto"),
-            Instant.parse("2026-12-15T16:00:00Z"),
-            Instant.parse("2026-12-15T22:00:00Z"),
-            49800,
-            "CAD",
-            270,
-            269);
+    List<Long> selectedFlightIds = new ArrayList<>();
+    FlightSummary flight = sampleSummary(42, 269);
 
     SwingUtilities.invokeAndWait(
         () -> {
           FlightsPanel panel =
               new FlightsPanel(
-                  (criteria, strategy) -> submitted.add(new SubmittedSearch(criteria, strategy)));
+                  (criteria, strategy) -> submitted.add(new SubmittedSearch(criteria, strategy)),
+                  selectedFlightIds::add);
           panel.showFlights(List.of(flight), false);
 
           JTable table = find(panel, "flights.table", JTable.class);
@@ -66,6 +53,10 @@ class FlightsPanelTest {
           assertEquals("CAD 498.00", table.getValueAt(0, 5));
           assertEquals("269 / 270", table.getValueAt(0, 6));
           assertFalse(table.getModel().isCellEditable(0, 0));
+
+          // Selecting a row triggers onSelectFlight with that flight's ID.
+          table.setRowSelectionInterval(0, 0);
+          assertEquals(List.of(42L), selectedFlightIds);
 
           JLabel status = find(panel, "flights.status", JLabel.class);
           assertEquals("Showing 1 scheduled flight.", status.getText());
@@ -143,6 +134,68 @@ class FlightsPanelTest {
   }
 
   @Test
+  void displaysFlightDetailsAndWarnsWhenSelectedFlightIsFull() throws Exception {
+    FlightSummary availableSummary = sampleSummary(10, 269);
+    FlightDetails availableDetails =
+        new FlightDetails(
+            availableSummary,
+            "Boeing 787-9",
+            "DEMO-YVR-YYZ",
+            3_350_000L,
+            FlightScheduleStatus.SCHEDULED);
+    FlightDetails fullDetails =
+        new FlightDetails(
+            sampleSummary(10, 0),
+            "Boeing 787-9",
+            "DEMO-YVR-YYZ",
+            3_350_000L,
+            FlightScheduleStatus.SCHEDULED);
+
+    SwingUtilities.invokeAndWait(
+        () -> {
+          FlightsPanel panel = new FlightsPanel((ignoredCriteria, ignoredStrategy) -> {}, id -> {});
+          panel.showFlights(List.of(availableSummary), false);
+
+          panel.showFlightDetails(availableDetails);
+          assertEquals(
+              "AC112 - Air Canada (AC)",
+              find(panel, "flights.detail.flight", JLabel.class).getText());
+          assertEquals("Scheduled", find(panel, "flights.detail.status", JLabel.class).getText());
+          assertEquals(
+              "Boeing 787-9 (DEMO-YVR-YYZ)",
+              find(panel, "flights.detail.aircraft", JLabel.class).getText());
+          assertEquals(
+              "6h 00m (3,350 km)", find(panel, "flights.detail.duration", JLabel.class).getText());
+          assertEquals("CAD 498.00", find(panel, "flights.detail.fare", JLabel.class).getText());
+          assertEquals(
+              "269 / 270 available", find(panel, "flights.detail.seats", JLabel.class).getText());
+          assertTrue(
+              find(panel, "flights.detail.availability", JLabel.class)
+                  .getText()
+                  .contains("Ready to proceed to booking"));
+
+          // Full flight warns the user and updates the table seat count.
+          panel.showFlightDetails(fullDetails);
+          assertEquals(
+              "0 / 270 available", find(panel, "flights.detail.seats", JLabel.class).getText());
+          assertTrue(
+              find(panel, "flights.detail.availability", JLabel.class)
+                  .getText()
+                  .contains("flight is full"));
+          assertTrue(find(panel, "flights.status", JLabel.class).getText().contains("is full"));
+          assertEquals("0 / 270", find(panel, "flights.table", JTable.class).getValueAt(0, 6));
+
+          // Missing/removed flight clears details and explains how to refresh.
+          panel.showFlightUnavailable();
+          assertEquals("-", find(panel, "flights.detail.flight", JLabel.class).getText());
+          assertTrue(
+              find(panel, "flights.status", JLabel.class)
+                  .getText()
+                  .contains("no longer available"));
+        });
+  }
+
+  @Test
   void invalidDateShowsValidationMessageWithoutRunningSearch() throws Exception {
     List<SubmittedSearch> submitted = new ArrayList<>();
 
@@ -150,7 +203,8 @@ class FlightsPanelTest {
         () -> {
           FlightsPanel panel =
               new FlightsPanel(
-                  (criteria, strategy) -> submitted.add(new SubmittedSearch(criteria, strategy)));
+                  (criteria, strategy) -> submitted.add(new SubmittedSearch(criteria, strategy)),
+                  id -> {});
           find(panel, "flights.filter.date", JTextField.class).setText("12/15/2026");
           find(panel, "flights.search", AbstractButton.class).doClick();
 
@@ -192,12 +246,35 @@ class FlightsPanelTest {
 
     SwingUtilities.invokeAndWait(
         () -> {
-          FlightsPanel panel = new FlightsPanel((ignoredCriteria, ignoredStrategy) -> {});
+          FlightsPanel panel = new FlightsPanel((ignoredCriteria, ignoredStrategy) -> {}, id -> {});
           panel.showFlights(List.of(flight), false);
           JTable table = find(panel, "flights.table", JTable.class);
           JComponent cell = (JComponent) table.prepareRenderer(table.getCellRenderer(0, 0), 0, 0);
           assertEquals(Boolean.TRUE, cell.getClientProperty("html.disable"));
+          assertEquals(
+              Boolean.TRUE,
+              find(panel, "flights.detail.flight", JLabel.class).getClientProperty("html.disable"));
         });
+  }
+
+  private static FlightSummary sampleSummary(long flightId, int availableSeats) {
+    return new FlightSummary(
+        flightId,
+        "AC112",
+        "AC",
+        "Air Canada",
+        "YVR",
+        "Vancouver International Airport",
+        ZoneId.of("America/Vancouver"),
+        "YYZ",
+        "Toronto Pearson International Airport",
+        ZoneId.of("America/Toronto"),
+        Instant.parse("2026-12-15T16:00:00Z"),
+        Instant.parse("2026-12-15T22:00:00Z"),
+        49800,
+        "CAD",
+        270,
+        availableSeats);
   }
 
   private static <T extends JComponent> T find(JComponent root, String name, Class<T> type) {
