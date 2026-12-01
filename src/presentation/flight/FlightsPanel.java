@@ -1,8 +1,13 @@
 package presentation.flight;
 
+import business.domain.flight.FlightSearchCriteria;
 import business.domain.flight.FlightSummary;
 import java.awt.BorderLayout;
 import java.awt.Component;
+import java.awt.FlowLayout;
+import java.awt.GridBagConstraints;
+import java.awt.GridBagLayout;
+import java.awt.Insets;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -11,6 +16,7 @@ import java.util.Currency;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.function.Consumer;
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
 import javax.swing.JComponent;
@@ -18,11 +24,12 @@ import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTable;
+import javax.swing.JTextField;
 import javax.swing.ListSelectionModel;
 import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.DefaultTableModel;
 
-/** Read-only table of scheduled flights for authorized users. */
+/** Flight search and read-only results table for authorized users. */
 public final class FlightsPanel extends JPanel {
   private static final DateTimeFormatter LOCAL_TIME_FORMAT =
       DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm z", Locale.ROOT);
@@ -37,15 +44,28 @@ public final class FlightsPanel extends JPanel {
           return false;
         }
       };
+  private final JTextField originField =
+      filterField("flights.filter.origin", "Code or airport (e.g. YVR)");
+  private final JTextField destinationField =
+      filterField("flights.filter.destination", "Code or airport (e.g. YYZ)");
+  private final JTextField dateField =
+      filterField("flights.filter.date", "YYYY-MM-DD (e.g. 2026-12-15)");
+  private final JTextField airlineField =
+      filterField("flights.filter.airline", "Code or name (e.g. AC)");
+  private final JButton search = new JButton("Search");
+  private final JButton clear = new JButton("Clear");
   private final JTable table = new JTable(model);
   private final JButton refresh = new JButton("Refresh flights");
   private final JLabel status = new JLabel(" ");
-  private final Runnable onReload;
+  private final Consumer<FlightSearchCriteria> onSearch;
+  private FlightSearchCriteria activeCriteria = FlightSearchCriteria.empty();
 
-  public FlightsPanel(Runnable onReload) {
-    this.onReload = Objects.requireNonNull(onReload, "onReload");
+  public FlightsPanel(Consumer<FlightSearchCriteria> onSearch) {
+    this.onSearch = Objects.requireNonNull(onSearch, "onSearch");
     setLayout(new BorderLayout(12, 12));
     setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
+
+    add(buildFilterBar(), BorderLayout.NORTH);
 
     table.setName("flights.table");
     table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
@@ -56,7 +76,7 @@ public final class FlightsPanel extends JPanel {
 
     refresh.setName("flights.refresh");
     status.setName("flights.status");
-    refresh.addActionListener(event -> this.onReload.run());
+    refresh.addActionListener(event -> this.onSearch.accept(activeCriteria));
 
     JPanel actions = new JPanel();
     actions.add(refresh);
@@ -69,7 +89,15 @@ public final class FlightsPanel extends JPanel {
     setBusy(false);
   }
 
+  public FlightSearchCriteria activeCriteria() {
+    return activeCriteria;
+  }
+
   public void showFlights(List<FlightSummary> flights) {
+    showFlights(flights, !activeCriteria.isEmpty());
+  }
+
+  public void showFlights(List<FlightSummary> flights, boolean filtered) {
     Objects.requireNonNull(flights, "flights");
     model.setRowCount(0);
     for (FlightSummary flight : flights) {
@@ -85,21 +113,108 @@ public final class FlightsPanel extends JPanel {
           });
     }
     if (flights.isEmpty()) {
-      setStatus("No scheduled flights available.");
+      setStatus(filtered ? "No matching flights." : "No scheduled flights available.");
     } else if (flights.size() == 1) {
-      setStatus("Showing 1 scheduled flight.");
+      setStatus(filtered ? "Showing 1 matching flight." : "Showing 1 scheduled flight.");
     } else {
-      setStatus("Showing " + flights.size() + " scheduled flights.");
+      setStatus(
+          filtered
+              ? "Showing " + flights.size() + " matching flights."
+              : "Showing " + flights.size() + " scheduled flights.");
     }
   }
 
   public void setBusy(boolean busy) {
+    originField.setEnabled(!busy);
+    destinationField.setEnabled(!busy);
+    dateField.setEnabled(!busy);
+    airlineField.setEnabled(!busy);
+    search.setEnabled(!busy);
+    clear.setEnabled(!busy);
     refresh.setEnabled(!busy);
     table.setEnabled(!busy);
   }
 
   public void setStatus(String message) {
     status.setText(message == null || message.isBlank() ? " " : message);
+  }
+
+  private JPanel buildFilterBar() {
+    JPanel fields = new JPanel(new GridBagLayout());
+    addFilterPair(fields, 0, 0, "Origin", originField);
+    addFilterPair(fields, 2, 0, "Destination", destinationField);
+    addFilterPair(fields, 0, 1, "Departure date", dateField);
+    addFilterPair(fields, 2, 1, "Airline", airlineField);
+
+    originField.addActionListener(event -> submitSearch());
+    destinationField.addActionListener(event -> submitSearch());
+    dateField.addActionListener(event -> submitSearch());
+    airlineField.addActionListener(event -> submitSearch());
+
+    search.setName("flights.search");
+    clear.setName("flights.clear");
+    search.addActionListener(event -> submitSearch());
+    clear.addActionListener(event -> clearFilters());
+
+    JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
+    buttons.add(search);
+    buttons.add(clear);
+
+    JPanel bar = new JPanel(new BorderLayout(8, 8));
+    bar.add(fields, BorderLayout.CENTER);
+    bar.add(buttons, BorderLayout.EAST);
+    return bar;
+  }
+
+  private void submitSearch() {
+    final FlightSearchCriteria criteria;
+    try {
+      criteria =
+          FlightSearchCriteria.parse(
+              originField.getText(),
+              destinationField.getText(),
+              dateField.getText(),
+              airlineField.getText());
+    } catch (IllegalArgumentException exception) {
+      setStatus(exception.getMessage());
+      return;
+    }
+    activeCriteria = criteria;
+    onSearch.accept(criteria);
+  }
+
+  private void clearFilters() {
+    originField.setText("");
+    destinationField.setText("");
+    dateField.setText("");
+    airlineField.setText("");
+    activeCriteria = FlightSearchCriteria.empty();
+    onSearch.accept(activeCriteria);
+  }
+
+  private static void addFilterPair(
+      JPanel panel, int column, int row, String labelText, JTextField field) {
+    GridBagConstraints labelConstraints = new GridBagConstraints();
+    labelConstraints.gridx = column;
+    labelConstraints.gridy = row;
+    labelConstraints.anchor = GridBagConstraints.WEST;
+    labelConstraints.insets = new Insets(4, column == 0 ? 0 : 12, 4, 6);
+    panel.add(new JLabel(labelText), labelConstraints);
+
+    GridBagConstraints fieldConstraints = new GridBagConstraints();
+    fieldConstraints.gridx = column + 1;
+    fieldConstraints.gridy = row;
+    fieldConstraints.weightx = 1.0;
+    fieldConstraints.fill = GridBagConstraints.HORIZONTAL;
+    fieldConstraints.insets = new Insets(4, 0, 4, 0);
+    panel.add(field, fieldConstraints);
+  }
+
+  private static JTextField filterField(String name, String placeholder) {
+    JTextField field = new JTextField(14);
+    field.setName(name);
+    field.putClientProperty("JTextField.placeholderText", placeholder);
+    return field;
   }
 
   static String formatLocalTime(Instant utcInstant, ZoneId zoneId) {

@@ -3,6 +3,7 @@ package data.jpa.flight;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import business.domain.flight.FlightSearchCriteria;
 import business.domain.flight.FlightSummary;
 import business.interfaces.flight.FlightRepositoryScope;
 import business.interfaces.persistence.TransactionBoundary;
@@ -15,6 +16,7 @@ import jakarta.persistence.EntityManagerFactory;
 import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
+import java.time.LocalDate;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -60,6 +62,90 @@ class JpaFlightQueryRepositoryTest {
 
       assertEquals(53, flights.size());
       assertTrue(flights.stream().noneMatch(flight -> flight.flightNumber().equals("AC112")));
+    }
+  }
+
+  @Test
+  void filtersByOriginDestinationAirlineAndCombinedCriteriaWithoutCodeCollisions(@TempDir Path dir)
+      throws Exception {
+    try (Fixture fixture = fixture(dir.resolve("flights-filters.db"))) {
+      // Exact airport code HAN must match only Hanoi, not Shanghai/Haneda/Changi names.
+      List<FlightSummary> hanoiFlights =
+          fixture.transactions.execute(
+              scope ->
+                  scope
+                      .flights()
+                      .searchScheduledFlights(FlightSearchCriteria.parse("han", null, null, null)));
+      assertEquals(1, hanoiFlights.size());
+      assertEquals("VN211", hanoiFlights.getFirst().flightNumber());
+
+      // Exact airline code AC must match only Air Canada, not Cathay Pacific.
+      List<FlightSummary> airCanadaFlights =
+          fixture.transactions.execute(
+              scope ->
+                  scope
+                      .flights()
+                      .searchScheduledFlights(FlightSearchCriteria.parse(null, null, null, "ac")));
+      assertEquals(2, airCanadaFlights.size());
+      assertTrue(airCanadaFlights.stream().allMatch(flight -> flight.airlineCode().equals("AC")));
+
+      // Name-based origin and destination search works case-insensitively.
+      List<FlightSummary> vancouverToToronto =
+          fixture.transactions.execute(
+              scope ->
+                  scope
+                      .flights()
+                      .searchScheduledFlights(
+                          FlightSearchCriteria.parse(
+                              "vancouver", "toronto", "2026-12-15", "air canada")));
+      assertEquals(1, vancouverToToronto.size());
+      assertEquals("AC112", vancouverToToronto.getFirst().flightNumber());
+
+      // Wildcard characters are treated literally, not as SQL patterns.
+      List<FlightSummary> wildcardSearch =
+          fixture.transactions.execute(
+              scope ->
+                  scope
+                      .flights()
+                      .searchScheduledFlights(FlightSearchCriteria.parse("%", null, null, null)));
+      assertTrue(wildcardSearch.isEmpty());
+    }
+  }
+
+  @Test
+  void filtersDepartureDateUsingOriginAirportLocalTimeZone(@TempDir Path dir) throws Exception {
+    try (Fixture fixture = fixture(dir.resolve("flights-date.db"))) {
+      // Move AC112 (YVR, America/Vancouver UTC-8) to 2026-12-16T02:00:00Z -> 2026-12-15 18:00 PST.
+      try (Connection connection = fixture.dataSource.getConnection();
+          PreparedStatement statement =
+              connection.prepareStatement(
+                  "UPDATE flight "
+                      + "SET departure_at_utc = '2026-12-16T02:00:00.000Z', "
+                      + "    arrival_at_utc = '2026-12-16T08:00:00.000Z' "
+                      + "WHERE flight_number = 'AC112'")) {
+        assertEquals(1, statement.executeUpdate());
+      }
+
+      List<FlightSummary> dec15 =
+          fixture.transactions.execute(
+              scope ->
+                  scope
+                      .flights()
+                      .searchScheduledFlights(
+                          new FlightSearchCriteria(
+                              "YVR", "YYZ", LocalDate.of(2026, 12, 15), null)));
+      assertEquals(1, dec15.size());
+      assertEquals("AC112", dec15.getFirst().flightNumber());
+
+      List<FlightSummary> dec16 =
+          fixture.transactions.execute(
+              scope ->
+                  scope
+                      .flights()
+                      .searchScheduledFlights(
+                          new FlightSearchCriteria(
+                              "YVR", "YYZ", LocalDate.of(2026, 12, 16), null)));
+      assertTrue(dec16.isEmpty());
     }
   }
 

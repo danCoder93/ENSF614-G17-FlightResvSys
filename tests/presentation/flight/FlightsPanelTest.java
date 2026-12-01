@@ -2,24 +2,28 @@ package presentation.flight;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import business.domain.flight.FlightSearchCriteria;
 import business.domain.flight.FlightSummary;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.atomic.AtomicInteger;
 import javax.swing.AbstractButton;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JTable;
+import javax.swing.JTextField;
 import javax.swing.SwingUtilities;
 import org.junit.jupiter.api.Test;
 
 class FlightsPanelTest {
   @Test
-  void populatesTableDisablesEditingAndTriggersReloadOnRefresh() throws Exception {
-    AtomicInteger reloads = new AtomicInteger();
+  void populatesTableDisablesEditingAndSubmitsSearchClearAndRefresh() throws Exception {
+    List<FlightSearchCriteria> submitted = new ArrayList<>();
     FlightSummary flight =
         new FlightSummary(
             1,
@@ -41,8 +45,8 @@ class FlightsPanelTest {
 
     SwingUtilities.invokeAndWait(
         () -> {
-          FlightsPanel panel = new FlightsPanel(reloads::incrementAndGet);
-          panel.showFlights(List.of(flight));
+          FlightsPanel panel = new FlightsPanel(submitted::add);
+          panel.showFlights(List.of(flight), false);
 
           JTable table = find(panel, "flights.table", JTable.class);
           assertEquals(1, table.getRowCount());
@@ -56,16 +60,76 @@ class FlightsPanelTest {
           JLabel status = find(panel, "flights.status", JLabel.class);
           assertEquals("Showing 1 scheduled flight.", status.getText());
 
+          JTextField origin = find(panel, "flights.filter.origin", JTextField.class);
+          JTextField destination = find(panel, "flights.filter.destination", JTextField.class);
+          JTextField date = find(panel, "flights.filter.date", JTextField.class);
+          JTextField airline = find(panel, "flights.filter.airline", JTextField.class);
+          AbstractButton search = find(panel, "flights.search", AbstractButton.class);
+          AbstractButton clear = find(panel, "flights.clear", AbstractButton.class);
           AbstractButton refresh = find(panel, "flights.refresh", AbstractButton.class);
+
+          origin.setText("YVR");
+          destination.setText("YYZ");
+          date.setText("2026-12-15");
+          airline.setText("AC");
+          search.doClick();
+
+          assertEquals(1, submitted.size());
+          assertEquals(
+              new FlightSearchCriteria("YVR", "YYZ", LocalDate.of(2026, 12, 15), "AC"),
+              submitted.getFirst());
+
+          // Refresh re-runs active search criteria.
           refresh.doClick();
-          assertEquals(1, reloads.get());
+          assertEquals(2, submitted.size());
+          assertEquals(submitted.get(0), submitted.get(1));
+
+          // Filtered empty results display "No matching flights."
+          panel.showFlights(List.of(), true);
+          assertEquals(0, table.getRowCount());
+          assertEquals("No matching flights.", status.getText());
+
+          // Clear resets inputs and triggers an unfiltered search.
+          clear.doClick();
+          assertEquals("", origin.getText());
+          assertEquals("", destination.getText());
+          assertEquals("", date.getText());
+          assertEquals("", airline.getText());
+          assertEquals(3, submitted.size());
+          assertEquals(FlightSearchCriteria.empty(), submitted.get(2));
 
           panel.setBusy(true);
+          assertFalse(origin.isEnabled());
+          assertFalse(destination.isEnabled());
+          assertFalse(date.isEnabled());
+          assertFalse(airline.isEnabled());
+          assertFalse(search.isEnabled());
+          assertFalse(clear.isEnabled());
           assertFalse(refresh.isEnabled());
           assertFalse(table.isEnabled());
           panel.setBusy(false);
+          assertTrue(origin.isEnabled());
+          assertTrue(search.isEnabled());
+          assertTrue(clear.isEnabled());
           assertTrue(refresh.isEnabled());
           assertTrue(table.isEnabled());
+        });
+  }
+
+  @Test
+  void invalidDateShowsValidationMessageWithoutRunningSearch() throws Exception {
+    List<FlightSearchCriteria> submitted = new ArrayList<>();
+
+    SwingUtilities.invokeAndWait(
+        () -> {
+          FlightsPanel panel = new FlightsPanel(submitted::add);
+          find(panel, "flights.filter.date", JTextField.class).setText("12/15/2026");
+          find(panel, "flights.search", AbstractButton.class).doClick();
+
+          assertTrue(submitted.isEmpty());
+          assertNull(panel.activeCriteria().departureDate());
+          String message = find(panel, "flights.status", JLabel.class).getText();
+          assertTrue(message.contains("YYYY-MM-DD"));
         });
   }
 
@@ -100,8 +164,8 @@ class FlightsPanelTest {
 
     SwingUtilities.invokeAndWait(
         () -> {
-          FlightsPanel panel = new FlightsPanel(() -> {});
-          panel.showFlights(List.of(flight));
+          FlightsPanel panel = new FlightsPanel(ignored -> {});
+          panel.showFlights(List.of(flight), false);
           JTable table = find(panel, "flights.table", JTable.class);
           JComponent cell = (JComponent) table.prepareRenderer(table.getCellRenderer(0, 0), 0, 0);
           assertEquals(Boolean.TRUE, cell.getClientProperty("html.disable"));
