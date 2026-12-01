@@ -1,7 +1,10 @@
 package presentation.flight;
 
+import business.domain.flight.DepartureTimeSortStrategy;
 import business.domain.flight.FlightSearchCriteria;
+import business.domain.flight.FlightSortStrategy;
 import business.domain.flight.FlightSummary;
+import business.domain.flight.PriceSortStrategy;
 import java.awt.BorderLayout;
 import java.awt.Component;
 import java.awt.FlowLayout;
@@ -16,9 +19,10 @@ import java.util.Currency;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
-import java.util.function.Consumer;
+import java.util.function.BiConsumer;
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
+import javax.swing.JComboBox;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
@@ -29,7 +33,7 @@ import javax.swing.ListSelectionModel;
 import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.DefaultTableModel;
 
-/** Flight search and read-only results table for authorized users. */
+/** Flight search, sorting, and read-only results table for authorized users. */
 public final class FlightsPanel extends JPanel {
   private static final DateTimeFormatter LOCAL_TIME_FORMAT =
       DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm z", Locale.ROOT);
@@ -52,15 +56,17 @@ public final class FlightsPanel extends JPanel {
       filterField("flights.filter.date", "YYYY-MM-DD (e.g. 2026-12-15)");
   private final JTextField airlineField =
       filterField("flights.filter.airline", "Code or name (e.g. AC)");
+  private final JComboBox<SortOption> sortSelector = new JComboBox<>(SortOption.values());
   private final JButton search = new JButton("Search");
   private final JButton clear = new JButton("Clear");
   private final JTable table = new JTable(model);
   private final JButton refresh = new JButton("Refresh flights");
   private final JLabel status = new JLabel(" ");
-  private final Consumer<FlightSearchCriteria> onSearch;
+  private final BiConsumer<FlightSearchCriteria, FlightSortStrategy> onSearch;
   private FlightSearchCriteria activeCriteria = FlightSearchCriteria.empty();
+  private boolean suppressSortAction;
 
-  public FlightsPanel(Consumer<FlightSearchCriteria> onSearch) {
+  public FlightsPanel(BiConsumer<FlightSearchCriteria, FlightSortStrategy> onSearch) {
     this.onSearch = Objects.requireNonNull(onSearch, "onSearch");
     setLayout(new BorderLayout(12, 12));
     setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
@@ -76,7 +82,8 @@ public final class FlightsPanel extends JPanel {
 
     refresh.setName("flights.refresh");
     status.setName("flights.status");
-    refresh.addActionListener(event -> this.onSearch.accept(activeCriteria));
+    refresh.addActionListener(
+        event -> this.onSearch.accept(activeCriteria, selectedSortStrategy()));
 
     JPanel actions = new JPanel();
     actions.add(refresh);
@@ -91,6 +98,11 @@ public final class FlightsPanel extends JPanel {
 
   public FlightSearchCriteria activeCriteria() {
     return activeCriteria;
+  }
+
+  public FlightSortStrategy selectedSortStrategy() {
+    SortOption selected = (SortOption) sortSelector.getSelectedItem();
+    return selected == null ? SortOption.DEPARTURE_TIME.strategy() : selected.strategy();
   }
 
   public void showFlights(List<FlightSummary> flights) {
@@ -129,6 +141,7 @@ public final class FlightsPanel extends JPanel {
     destinationField.setEnabled(!busy);
     dateField.setEnabled(!busy);
     airlineField.setEnabled(!busy);
+    sortSelector.setEnabled(!busy);
     search.setEnabled(!busy);
     clear.setEnabled(!busy);
     refresh.setEnabled(!busy);
@@ -151,6 +164,19 @@ public final class FlightsPanel extends JPanel {
     dateField.addActionListener(event -> submitSearch());
     airlineField.addActionListener(event -> submitSearch());
 
+    sortSelector.setName("flights.sort");
+    sortSelector.setSelectedItem(SortOption.DEPARTURE_TIME);
+    sortSelector.addActionListener(
+        event -> {
+          if (!suppressSortAction) {
+            onSearch.accept(activeCriteria, selectedSortStrategy());
+          }
+        });
+
+    JPanel sortControls = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+    sortControls.add(new JLabel("Sort by"));
+    sortControls.add(sortSelector);
+
     search.setName("flights.search");
     clear.setName("flights.clear");
     search.addActionListener(event -> submitSearch());
@@ -160,9 +186,13 @@ public final class FlightsPanel extends JPanel {
     buttons.add(search);
     buttons.add(clear);
 
+    JPanel controls = new JPanel(new BorderLayout(8, 0));
+    controls.add(sortControls, BorderLayout.WEST);
+    controls.add(buttons, BorderLayout.EAST);
+
     JPanel bar = new JPanel(new BorderLayout(8, 8));
     bar.add(fields, BorderLayout.CENTER);
-    bar.add(buttons, BorderLayout.EAST);
+    bar.add(controls, BorderLayout.SOUTH);
     return bar;
   }
 
@@ -180,7 +210,7 @@ public final class FlightsPanel extends JPanel {
       return;
     }
     activeCriteria = criteria;
-    onSearch.accept(criteria);
+    onSearch.accept(criteria, selectedSortStrategy());
   }
 
   private void clearFilters() {
@@ -189,7 +219,13 @@ public final class FlightsPanel extends JPanel {
     dateField.setText("");
     airlineField.setText("");
     activeCriteria = FlightSearchCriteria.empty();
-    onSearch.accept(activeCriteria);
+    suppressSortAction = true;
+    try {
+      sortSelector.setSelectedItem(SortOption.DEPARTURE_TIME);
+    } finally {
+      suppressSortAction = false;
+    }
+    onSearch.accept(activeCriteria, selectedSortStrategy());
   }
 
   private static void addFilterPair(
@@ -230,6 +266,29 @@ public final class FlightsPanel extends JPanel {
     }
     BigDecimal amount = BigDecimal.valueOf(fareMinor, fractionDigits);
     return currencyCode + " " + amount.toPlainString();
+  }
+
+  /** User-selectable sort options backed by concrete FlightSortStrategy implementations. */
+  public enum SortOption {
+    DEPARTURE_TIME("Departure time", new DepartureTimeSortStrategy()),
+    PRICE("Price", new PriceSortStrategy());
+
+    private final String label;
+    private final FlightSortStrategy strategy;
+
+    SortOption(String label, FlightSortStrategy strategy) {
+      this.label = label;
+      this.strategy = strategy;
+    }
+
+    public FlightSortStrategy strategy() {
+      return strategy;
+    }
+
+    @Override
+    public String toString() {
+      return label;
+    }
   }
 
   private static final class LiteralCellRenderer extends DefaultTableCellRenderer {

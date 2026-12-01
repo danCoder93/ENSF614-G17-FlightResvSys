@@ -8,6 +8,7 @@ import business.application.flight.FlightSearchService;
 import business.application.promotion.PromotionService;
 import business.domain.access.AuthenticatedPrincipal;
 import business.domain.flight.FlightSearchCriteria;
+import business.domain.flight.FlightSortStrategy;
 import business.interfaces.access.CurrentSession;
 import java.awt.BorderLayout;
 import java.awt.CardLayout;
@@ -406,18 +407,19 @@ public final class AccessFrame extends JFrame {
     if (flightsPanel == null) {
       return;
     }
-    searchFlights(flightsPanel.activeCriteria());
+    searchFlights(flightsPanel.activeCriteria(), flightsPanel.selectedSortStrategy());
   }
 
-  private void searchFlights(FlightSearchCriteria criteria) {
+  private void searchFlights(FlightSearchCriteria criteria, FlightSortStrategy sortStrategy) {
     if (flightsPanel == null) {
       return;
     }
     FlightSearchCriteria requested = Objects.requireNonNull(criteria, "criteria");
+    FlightSortStrategy strategy = Objects.requireNonNull(sortStrategy, "sortStrategy");
     submit(
         homeGeneration,
         false,
-        () -> flights.searchFlights(requested),
+        () -> flights.searchFlights(requested, strategy),
         results -> flightsPanel.showFlights(results, !requested.isEmpty()),
         failure -> flightsPanel.setStatus(AccessErrorMessages.forFailure(failure)));
   }

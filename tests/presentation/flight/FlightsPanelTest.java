@@ -2,17 +2,22 @@ package presentation.flight;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import business.domain.flight.DepartureTimeSortStrategy;
 import business.domain.flight.FlightSearchCriteria;
+import business.domain.flight.FlightSortStrategy;
 import business.domain.flight.FlightSummary;
+import business.domain.flight.PriceSortStrategy;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import javax.swing.AbstractButton;
+import javax.swing.JComboBox;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JTable;
@@ -21,9 +26,12 @@ import javax.swing.SwingUtilities;
 import org.junit.jupiter.api.Test;
 
 class FlightsPanelTest {
+  private record SubmittedSearch(FlightSearchCriteria criteria, FlightSortStrategy strategy) {}
+
   @Test
-  void populatesTableDisablesEditingAndSubmitsSearchClearAndRefresh() throws Exception {
-    List<FlightSearchCriteria> submitted = new ArrayList<>();
+  @SuppressWarnings("unchecked")
+  void populatesTableSubmitsFiltersAndAppliesSortDropdownSelections() throws Exception {
+    List<SubmittedSearch> submitted = new ArrayList<>();
     FlightSummary flight =
         new FlightSummary(
             1,
@@ -45,7 +53,9 @@ class FlightsPanelTest {
 
     SwingUtilities.invokeAndWait(
         () -> {
-          FlightsPanel panel = new FlightsPanel(submitted::add);
+          FlightsPanel panel =
+              new FlightsPanel(
+                  (criteria, strategy) -> submitted.add(new SubmittedSearch(criteria, strategy)));
           panel.showFlights(List.of(flight), false);
 
           JTable table = find(panel, "flights.table", JTable.class);
@@ -64,9 +74,13 @@ class FlightsPanelTest {
           JTextField destination = find(panel, "flights.filter.destination", JTextField.class);
           JTextField date = find(panel, "flights.filter.date", JTextField.class);
           JTextField airline = find(panel, "flights.filter.airline", JTextField.class);
+          JComboBox<FlightsPanel.SortOption> sort = find(panel, "flights.sort", JComboBox.class);
           AbstractButton search = find(panel, "flights.search", AbstractButton.class);
           AbstractButton clear = find(panel, "flights.clear", AbstractButton.class);
           AbstractButton refresh = find(panel, "flights.refresh", AbstractButton.class);
+
+          assertEquals(FlightsPanel.SortOption.DEPARTURE_TIME, sort.getSelectedItem());
+          assertInstanceOf(DepartureTimeSortStrategy.class, panel.selectedSortStrategy());
 
           origin.setText("YVR");
           destination.setText("YYZ");
@@ -77,38 +91,50 @@ class FlightsPanelTest {
           assertEquals(1, submitted.size());
           assertEquals(
               new FlightSearchCriteria("YVR", "YYZ", LocalDate.of(2026, 12, 15), "AC"),
-              submitted.getFirst());
+              submitted.get(0).criteria());
+          assertInstanceOf(DepartureTimeSortStrategy.class, submitted.get(0).strategy());
 
-          // Refresh re-runs active search criteria.
-          refresh.doClick();
+          // Switching sort dropdown immediately triggers search with PriceSortStrategy.
+          sort.setSelectedItem(FlightsPanel.SortOption.PRICE);
           assertEquals(2, submitted.size());
-          assertEquals(submitted.get(0), submitted.get(1));
+          assertEquals(submitted.get(0).criteria(), submitted.get(1).criteria());
+          assertInstanceOf(PriceSortStrategy.class, submitted.get(1).strategy());
+
+          // Refresh keeps active criteria and selected sort strategy.
+          refresh.doClick();
+          assertEquals(3, submitted.size());
+          assertEquals(submitted.get(1).criteria(), submitted.get(2).criteria());
+          assertInstanceOf(PriceSortStrategy.class, submitted.get(2).strategy());
 
           // Filtered empty results display "No matching flights."
           panel.showFlights(List.of(), true);
           assertEquals(0, table.getRowCount());
           assertEquals("No matching flights.", status.getText());
 
-          // Clear resets inputs and triggers an unfiltered search.
+          // Clear resets inputs and sort option and triggers one unfiltered search.
           clear.doClick();
           assertEquals("", origin.getText());
           assertEquals("", destination.getText());
           assertEquals("", date.getText());
           assertEquals("", airline.getText());
-          assertEquals(3, submitted.size());
-          assertEquals(FlightSearchCriteria.empty(), submitted.get(2));
+          assertEquals(FlightsPanel.SortOption.DEPARTURE_TIME, sort.getSelectedItem());
+          assertEquals(4, submitted.size());
+          assertEquals(FlightSearchCriteria.empty(), submitted.get(3).criteria());
+          assertInstanceOf(DepartureTimeSortStrategy.class, submitted.get(3).strategy());
 
           panel.setBusy(true);
           assertFalse(origin.isEnabled());
           assertFalse(destination.isEnabled());
           assertFalse(date.isEnabled());
           assertFalse(airline.isEnabled());
+          assertFalse(sort.isEnabled());
           assertFalse(search.isEnabled());
           assertFalse(clear.isEnabled());
           assertFalse(refresh.isEnabled());
           assertFalse(table.isEnabled());
           panel.setBusy(false);
           assertTrue(origin.isEnabled());
+          assertTrue(sort.isEnabled());
           assertTrue(search.isEnabled());
           assertTrue(clear.isEnabled());
           assertTrue(refresh.isEnabled());
@@ -118,11 +144,13 @@ class FlightsPanelTest {
 
   @Test
   void invalidDateShowsValidationMessageWithoutRunningSearch() throws Exception {
-    List<FlightSearchCriteria> submitted = new ArrayList<>();
+    List<SubmittedSearch> submitted = new ArrayList<>();
 
     SwingUtilities.invokeAndWait(
         () -> {
-          FlightsPanel panel = new FlightsPanel(submitted::add);
+          FlightsPanel panel =
+              new FlightsPanel(
+                  (criteria, strategy) -> submitted.add(new SubmittedSearch(criteria, strategy)));
           find(panel, "flights.filter.date", JTextField.class).setText("12/15/2026");
           find(panel, "flights.search", AbstractButton.class).doClick();
 
@@ -164,7 +192,7 @@ class FlightsPanelTest {
 
     SwingUtilities.invokeAndWait(
         () -> {
-          FlightsPanel panel = new FlightsPanel(ignored -> {});
+          FlightsPanel panel = new FlightsPanel((ignoredCriteria, ignoredStrategy) -> {});
           panel.showFlights(List.of(flight), false);
           JTable table = find(panel, "flights.table", JTable.class);
           JComponent cell = (JComponent) table.prepareRenderer(table.getCellRenderer(0, 0), 0, 0);
