@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import business.domain.flight.DepartureTimeSortStrategy;
@@ -192,6 +193,51 @@ class FlightsPanelTest {
               find(panel, "flights.status", JLabel.class)
                   .getText()
                   .contains("no longer available"));
+        });
+  }
+
+  @Test
+  void customerBookingRequiresCheckedAvailableFlightAndRespectsBusyState() throws Exception {
+    List<FlightSummary> booked = new ArrayList<>();
+    FlightSummary first = sampleSummary(10, 269);
+    FlightSummary second = sampleSummary(11, 0);
+    FlightDetails available =
+        new FlightDetails(first, "Boeing 787-9", null, null, FlightScheduleStatus.SCHEDULED);
+    FlightDetails full =
+        new FlightDetails(second, "Boeing 787-9", null, null, FlightScheduleStatus.SCHEDULED);
+    FlightDetails cancelled =
+        new FlightDetails(first, "Boeing 787-9", null, null, FlightScheduleStatus.CANCELLED);
+
+    SwingUtilities.invokeAndWait(
+        () -> {
+          FlightsPanel panel = new FlightsPanel((criteria, strategy) -> {}, id -> {}, booked::add);
+          panel.showFlights(List.of(first, second));
+          JTable table = find(panel, "flights.table", JTable.class);
+          AbstractButton book = find(panel, "flights.book", AbstractButton.class);
+          assertFalse(book.isEnabled());
+          table.setRowSelectionInterval(0, 0);
+          assertFalse(book.isEnabled());
+          panel.showFlightDetails(available);
+          assertTrue(book.isEnabled());
+          panel.setBusy(true);
+          assertFalse(book.isEnabled());
+          panel.setBusy(false);
+          book.doClick();
+          assertEquals(List.of(first), booked);
+          panel.showFlightDetails(cancelled);
+          assertFalse(book.isEnabled());
+          table.setRowSelectionInterval(1, 1);
+          panel.showFlightDetails(available); // Delayed result for the previous selection.
+          assertFalse(book.isEnabled());
+          panel.showFlightDetails(full);
+          assertFalse(book.isEnabled());
+          panel.showFlights(List.of(first));
+          assertFalse(book.isEnabled());
+          // The original two-argument constructor remains available to read-only roles.
+          FlightsPanel agent = new FlightsPanel((criteria, strategy) -> {}, id -> {});
+          assertThrows(
+              IllegalArgumentException.class,
+              () -> find(agent, "flights.book", AbstractButton.class));
         });
   }
 

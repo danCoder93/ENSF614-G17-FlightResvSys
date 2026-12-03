@@ -7,6 +7,7 @@ import business.application.access.RoleManagementService;
 import business.application.access.SessionManager;
 import business.application.flight.FlightSearchService;
 import business.application.promotion.PromotionService;
+import business.application.reservation.ReservationService;
 import business.domain.access.AuthorizationPolicy;
 import business.interfaces.access.AccessRepositoryScope;
 import business.interfaces.flight.FlightRepositoryScope;
@@ -18,6 +19,7 @@ import data.jpa.JpaTransactionBoundary;
 import data.jpa.access.JpaAccessRepositoryScope;
 import data.jpa.flight.JpaFlightRepositoryScope;
 import data.jpa.promotion.JpaPromotionRepositoryScope;
+import data.jpa.reservation.JpaReservationRepository;
 import data.security.Pbkdf2PasswordService;
 import data.sqlite.DatabaseMigrator;
 import data.sqlite.DatabaseSettings;
@@ -93,6 +95,12 @@ public final class FlightReservationApplication {
     TransactionBoundary<FlightRepositoryScope> flightTransactions =
         new JpaTransactionBoundary<>(entityManagerFactory, JpaFlightRepositoryScope::new);
     var flights = new FlightSearchService(flightTransactions, session, authorization);
+    var reservations =
+        new ReservationService(
+            new JpaTransactionBoundary<>(entityManagerFactory, JpaReservationRepository::new),
+            session,
+            authorization,
+            Clock.systemUTC());
     Clock promotionClock = Clock.systemDefaultZone();
     TransactionBoundary<PromotionRepositoryScope> promotionTransactions =
         new JpaTransactionBoundary<>(
@@ -137,6 +145,7 @@ public final class FlightReservationApplication {
         customers,
         roleManagement,
         flights,
+        reservations,
         session,
         tasks,
         promotions,
@@ -155,6 +164,7 @@ public final class FlightReservationApplication {
             runtime.customers(),
             runtime.roleManagement(),
             runtime.flights(),
+            runtime.reservations(),
             runtime.session(),
             runtime.tasks(),
             runtime.promotions(),
@@ -171,6 +181,7 @@ public final class FlightReservationApplication {
       CustomerService customers,
       RoleManagementService roleManagement,
       FlightSearchService flights,
+      ReservationService reservations,
       SessionManager session,
       AccessTasks tasks,
       PromotionService promotions,

@@ -18,7 +18,7 @@ Passwords use the existing `pbkdf2-sha256$iterations$salt$derivedKey` verifier f
 
 ## Roles and permissions
 
-Permissions are a fixed Java mapping. Customer permissions include own-profile access, flight operations supplied by other features, and create/cancel/view/pay for the customer's own reservations. Flight Agents inherit customer capabilities and may create customer accounts, list/view/edit customer profiles, view customer reservations and schedules, and modify reservations under the reservation workflow's rules. System Administrators inherit those capabilities and can list accounts, promote roles, and manage flight data under the flight-management workflow's rules.
+Permissions are a fixed Java mapping. Non-booking role inheritance is unchanged. Package C explicitly restricts creating, cancelling and viewing own reservations to Customers and viewing or modifying customer reservations to Flight Agents. System Administrators have no booking-management operations. Payment permissions remain owned by Package D. Flight Agents and System Administrators retain their existing customer/profile and other non-booking permissions.
 
 Every protected application operation checks permission; hiding a tab or button is only a presentation convenience. Each feature must enforce the corresponding checks in its own operations: customer reservation creation/cancellation requires actual ownership, and staff reservation modification requires the explicit staff permission even when the staff member owns that reservation. A staff profile alone never grants authorization.
 
@@ -46,7 +46,7 @@ Registration validates and encodes outside the transaction, then atomically crea
 
 ## Reservation authorization decision
 
-The PRD's US-08 currently allows customers to modify their own reservations, while the agreed integration rule gives modification to Flight Agents and System Administrators only. Customers still create, cancel, view, and pay for their own reservations; staff access does not grant booking or cancellation for another customer. The reservation feature owner should reconcile US-08 with the agreed permission model before finalizing the modification workflow.
+Package C follows the updated instruction that only Flight Agents modify reservations, overriding the earlier inheritance rule for administrators. US-08 is crossed out in the supplied PRD. Customers create, cancel and view their own bookings; flight agents view and modify customer bookings. See [Booking and reservation management](./reservations.md) for the workflow and payment integration boundary.
 
 ---
 

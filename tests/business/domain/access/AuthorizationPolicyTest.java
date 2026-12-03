@@ -20,10 +20,10 @@ class AuthorizationPolicyTest {
   }
 
   @Test
-  void staffInheritsCustomerCapabilitiesAndGetsStaffOperations() {
+  void staffInheritsNonBookingCustomerCapabilitiesAndGetsStaffOperations() {
     assertTrue(policy.allows(UserRole.FLIGHT_AGENT, Permission.SEARCH_FLIGHTS));
-    assertTrue(policy.allows(UserRole.FLIGHT_AGENT, Permission.CREATE_OWN_RESERVATION));
-    assertTrue(policy.allows(UserRole.FLIGHT_AGENT, Permission.CANCEL_OWN_RESERVATION));
+    assertFalse(policy.allows(UserRole.FLIGHT_AGENT, Permission.CREATE_OWN_RESERVATION));
+    assertFalse(policy.allows(UserRole.FLIGHT_AGENT, Permission.CANCEL_OWN_RESERVATION));
     assertTrue(policy.allows(UserRole.FLIGHT_AGENT, Permission.MODIFY_CUSTOMER_RESERVATION));
     assertTrue(policy.allows(UserRole.FLIGHT_AGENT, Permission.EDIT_CUSTOMER_PROFILE));
     assertFalse(policy.allows(UserRole.FLIGHT_AGENT, Permission.PROMOTE_ACCOUNTS));
@@ -35,6 +35,10 @@ class AuthorizationPolicyTest {
     assertTrue(policy.allows(UserRole.SYSTEM_ADMINISTRATOR, Permission.EDIT_CUSTOMER_PROFILE));
     assertTrue(policy.allows(UserRole.SYSTEM_ADMINISTRATOR, Permission.PROMOTE_ACCOUNTS));
     assertTrue(policy.allows(UserRole.SYSTEM_ADMINISTRATOR, Permission.MANAGE_FLIGHTS));
+    assertFalse(
+        policy.allows(UserRole.SYSTEM_ADMINISTRATOR, Permission.MODIFY_CUSTOMER_RESERVATION));
+    assertFalse(
+        policy.allows(UserRole.SYSTEM_ADMINISTRATOR, Permission.VIEW_CUSTOMER_RESERVATIONS));
     assertFalse(policy.allows(UserRole.SYSTEM_ADMINISTRATOR, null));
     assertFalse(policy.allows(null, Permission.VIEW_OWN_PROFILE));
   }
@@ -55,10 +59,11 @@ class AuthorizationPolicyTest {
   }
 
   @Test
-  void staffOwnCreateAndCancelStillRequireActualOwnership() {
+  void staffCannotCancelEvenTheirOwnBookings() {
     var agent = new AuthenticatedPrincipal(10, UserRole.FLIGHT_AGENT);
 
-    assertDoesNotThrow(
+    assertThrows(
+        AccessFailure.class,
         () -> policy.requireOwnerAndPermission(agent, 10, Permission.CANCEL_OWN_RESERVATION));
     assertThrows(
         AccessFailure.class,

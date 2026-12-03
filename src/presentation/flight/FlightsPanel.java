@@ -26,6 +26,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 import java.util.function.LongConsumer;
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
@@ -82,6 +83,10 @@ public final class FlightsPanel extends JPanel {
   private final JLabel detailSeats = detailValueLabel("flights.detail.seats");
   private final JLabel detailAvailability = detailValueLabel("flights.detail.availability");
   private final Color defaultLabelColor = detailAvailability.getForeground();
+  private final JButton book = new JButton("Book selected flight");
+  private final Consumer<FlightSummary> onBook;
+  private FlightDetails selectedDetails;
+  private boolean busy;
   private final JButton refresh = new JButton("Refresh flights");
   private final JLabel status = new JLabel(" ");
   private final BiConsumer<FlightSearchCriteria, FlightSortStrategy> onSearch;
@@ -93,6 +98,15 @@ public final class FlightsPanel extends JPanel {
 
   public FlightsPanel(
       BiConsumer<FlightSearchCriteria, FlightSortStrategy> onSearch, LongConsumer onSelectFlight) {
+    this(onSearch, onSelectFlight, null);
+  }
+
+  /** Optional booking callback is supplied only for customers. */
+  public FlightsPanel(
+      BiConsumer<FlightSearchCriteria, FlightSortStrategy> onSearch,
+      LongConsumer onSelectFlight,
+      Consumer<FlightSummary> onBook) {
+    this.onBook = onBook;
     this.onSearch = Objects.requireNonNull(onSearch, "onSearch");
     this.onSelectFlight = Objects.requireNonNull(onSelectFlight, "onSelectFlight");
     setLayout(new BorderLayout(12, 12));
@@ -110,6 +124,7 @@ public final class FlightsPanel extends JPanel {
         .addListSelectionListener(
             event -> {
               if (!event.getValueIsAdjusting() && !suppressSelectionAction) {
+                clearFlightDetails();
                 int selectedRow = table.getSelectedRow();
                 if (selectedRow >= 0 && selectedRow < displayedFlights.size()) {
                   this.onSelectFlight.accept(displayedFlights.get(selectedRow).flightId());
@@ -129,6 +144,16 @@ public final class FlightsPanel extends JPanel {
 
     JPanel actions = new JPanel();
     actions.add(refresh);
+    if (onBook != null) {
+      book.setName("flights.book");
+      actions.add(book);
+      book.addActionListener(
+          event -> {
+            if (book.isEnabled()) {
+              onBook.accept(selectedDetails.summary());
+            }
+          });
+    }
 
     JPanel footer = new JPanel(new BorderLayout(6, 6));
     footer.add(actions, BorderLayout.EAST);
@@ -182,7 +207,14 @@ public final class FlightsPanel extends JPanel {
   public void showFlightDetails(FlightDetails details) {
     Objects.requireNonNull(details, "details");
     FlightSummary summary = details.summary();
+    // Ignore a stale detail response if the selected row has changed.
+    FlightSummary selected = selectedFlight();
+    if (selected != null && selected.flightId() != summary.flightId()) {
+      return;
+    }
+    selectedDetails = details;
     refreshDisplayedRow(summary);
+    updateBookButton();
 
     detailFlight.setText(
         summary.flightNumber()
@@ -240,6 +272,8 @@ public final class FlightsPanel extends JPanel {
   }
 
   public void setBusy(boolean busy) {
+    this.busy = busy;
+    updateBookButton();
     originField.setEnabled(!busy);
     destinationField.setEnabled(!busy);
     dateField.setEnabled(!busy);
@@ -253,6 +287,23 @@ public final class FlightsPanel extends JPanel {
 
   public void setStatus(String message) {
     status.setText(message == null || message.isBlank() ? " " : message);
+  }
+
+  private FlightSummary selectedFlight() {
+    int row = table.getSelectedRow();
+    return row < 0 || row >= displayedFlights.size() ? null : displayedFlights.get(row);
+  }
+
+  // Do not enable booking until Package B has checked the selected flight details.
+  private void updateBookButton() {
+    FlightSummary flight = selectedFlight();
+    book.setEnabled(
+        onBook != null
+            && !busy
+            && flight != null
+            && selectedDetails != null
+            && selectedDetails.summary().flightId() == flight.flightId()
+            && selectedDetails.isBookable());
   }
 
   private JPanel buildFilterBar() {
@@ -330,6 +381,8 @@ public final class FlightsPanel extends JPanel {
   }
 
   private void clearFlightDetails() {
+    selectedDetails = null;
+    updateBookButton();
     detailFlight.setText(EMPTY_DETAIL);
     detailStatus.setText(EMPTY_DETAIL);
     detailDeparture.setText(EMPTY_DETAIL);

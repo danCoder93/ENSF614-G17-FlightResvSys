@@ -12,13 +12,17 @@ class AccessNavigationTest {
   @Test
   void eachRoleSeesOnlyItsPermittedSections() {
     assertEquals(
-        java.util.List.of(AccessNavigation.Section.MY_PROFILE, AccessNavigation.Section.FLIGHTS),
+        java.util.List.of(
+            AccessNavigation.Section.MY_PROFILE,
+            AccessNavigation.Section.FLIGHTS,
+            AccessNavigation.Section.RESERVATIONS),
         AccessNavigation.sectionsFor(new AuthenticatedPrincipal(1, UserRole.CUSTOMER)));
     assertEquals(
         java.util.List.of(
             AccessNavigation.Section.MY_PROFILE,
             AccessNavigation.Section.FLIGHTS,
-            AccessNavigation.Section.CUSTOMERS),
+            AccessNavigation.Section.CUSTOMERS,
+            AccessNavigation.Section.RESERVATIONS),
         AccessNavigation.sectionsFor(new AuthenticatedPrincipal(2, UserRole.FLIGHT_AGENT)));
     assertEquals(
         java.util.List.of(
