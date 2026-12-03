@@ -206,6 +206,66 @@ class JpaFlightQueryRepositoryTest {
     }
   }
 
+  @Test
+  void searchesFlightSchedulesAcrossAllStatusesAndFiltersByStatusAndCriteria(@TempDir Path dir)
+      throws Exception {
+    try (Fixture fixture = fixture(dir.resolve("flights-schedules.db"))) {
+      try (Connection connection = fixture.dataSource.getConnection();
+          PreparedStatement cancelAc =
+              connection.prepareStatement(
+                  "UPDATE flight SET flight_status = 'CANCELLED' WHERE flight_number = 'AC112'");
+          PreparedStatement departDl =
+              connection.prepareStatement(
+                  "UPDATE flight SET flight_status = 'DEPARTED' WHERE flight_number = 'DL1021'")) {
+        assertEquals(1, cancelAc.executeUpdate());
+        assertEquals(1, departDl.executeUpdate());
+      }
+
+      List<FlightDetails> allSchedules =
+          fixture.transactions.execute(
+              scope -> scope.flights().searchFlightSchedules(FlightSearchCriteria.empty(), null));
+      assertEquals(54, allSchedules.size());
+
+      List<FlightDetails> cancelledOnly =
+          fixture.transactions.execute(
+              scope ->
+                  scope
+                      .flights()
+                      .searchFlightSchedules(
+                          FlightSearchCriteria.empty(), FlightScheduleStatus.CANCELLED));
+      assertEquals(1, cancelledOnly.size());
+      assertEquals("AC112", cancelledOnly.getFirst().summary().flightNumber());
+      assertEquals(FlightScheduleStatus.CANCELLED, cancelledOnly.getFirst().status());
+      assertEquals("Boeing 787-9", cancelledOnly.getFirst().aircraftModel());
+      assertEquals(
+          cancelledOnly.getFirst().summary().seatCapacity() - 1,
+          cancelledOnly.getFirst().summary().availableSeats());
+
+      List<FlightDetails> departedDelta =
+          fixture.transactions.execute(
+              scope ->
+                  scope
+                      .flights()
+                      .searchFlightSchedules(
+                          FlightSearchCriteria.parse("ATL", "DFW", "2026-12-15", "DL"),
+                          FlightScheduleStatus.DEPARTED));
+      assertEquals(1, departedDelta.size());
+      assertEquals("DL1021", departedDelta.getFirst().summary().flightNumber());
+      assertEquals(
+          departedDelta.getFirst().summary().seatCapacity() - 2,
+          departedDelta.getFirst().summary().availableSeats());
+
+      List<FlightDetails> scheduledOnly =
+          fixture.transactions.execute(
+              scope ->
+                  scope
+                      .flights()
+                      .searchFlightSchedules(
+                          FlightSearchCriteria.empty(), FlightScheduleStatus.SCHEDULED));
+      assertEquals(52, scheduledOnly.size());
+    }
+  }
+
   private static FlightSummary findByNumber(List<FlightSummary> flights, String flightNumber) {
     return flights.stream()
         .filter(flight -> flight.flightNumber().equals(flightNumber))
