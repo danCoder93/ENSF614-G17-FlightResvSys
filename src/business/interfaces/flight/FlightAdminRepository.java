@@ -33,6 +33,8 @@ public interface FlightAdminRepository {
   boolean existsOtherFlight(
       long excludeFlightId, long airlineId, String flightNumber, Instant departureAtUtc);
 
+  boolean hasReservationReferences(long flightId);
+
   FlightDetails createFlight(FlightCreateCommand command);
 
   FlightDetails updateFlight(
@@ -40,4 +42,6 @@ public interface FlightAdminRepository {
       long actorAccountId,
       boolean itineraryChanged,
       Instant changedAtUtc);
+
+  void deleteFlight(long flightId);
 }

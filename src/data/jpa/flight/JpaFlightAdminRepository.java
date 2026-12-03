@@ -185,6 +185,29 @@ public final class JpaFlightAdminRepository implements FlightAdminRepository {
   }
 
   @Override
+  public boolean hasReservationReferences(long flightId) {
+    Long reservationCount =
+        entityManager
+            .createQuery(
+                "SELECT COUNT(r) FROM ReservationEntity r WHERE r.flight.flightId = :flightId",
+                Long.class)
+            .setParameter("flightId", flightId)
+            .getSingleResult();
+    if (reservationCount != null && reservationCount > 0) {
+      return true;
+    }
+    Long revisionCount =
+        entityManager
+            .createQuery(
+                "SELECT COUNT(rev) FROM ReservationRevisionEntity rev "
+                    + "WHERE rev.flight.flightId = :flightId",
+                Long.class)
+            .setParameter("flightId", flightId)
+            .getSingleResult();
+    return revisionCount != null && revisionCount > 0;
+  }
+
+  @Override
   public FlightDetails createFlight(FlightCreateCommand command) {
     Objects.requireNonNull(command, "command");
     AirlineEntity airline =
@@ -245,6 +268,15 @@ public final class JpaFlightAdminRepository implements FlightAdminRepository {
     entityManager.flush();
     long bookedSeats = findBookedSeatCount(entity.getFlightId());
     return toDetails(entity, bookedSeats);
+  }
+
+  @Override
+  public void deleteFlight(long flightId) {
+    FlightEntity entity = entityManager.find(FlightEntity.class, flightId);
+    if (entity != null) {
+      entityManager.remove(entity);
+      entityManager.flush();
+    }
   }
 
   private void appendItineraryRevisions(long flightId, long actorAccountId, Instant changedAtUtc) {

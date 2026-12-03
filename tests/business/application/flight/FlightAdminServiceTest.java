@@ -57,6 +57,7 @@ class FlightAdminServiceTest {
     assertForbidden(() -> loggedOut.service.loadFlightForEdit(1));
     assertForbidden(() -> loggedOut.service.createFlight(create));
     assertForbidden(() -> loggedOut.service.updateFlight(update));
+    assertForbidden(() -> loggedOut.service.removeOutdatedFlight(1));
 
     for (UserRole role : List.of(UserRole.CUSTOMER, UserRole.FLIGHT_AGENT)) {
       Fixture fixture = new Fixture();
@@ -66,6 +67,7 @@ class FlightAdminServiceTest {
       assertForbidden(() -> fixture.service.loadFlightForEdit(1));
       assertForbidden(() -> fixture.service.createFlight(create));
       assertForbidden(() -> fixture.service.updateFlight(update));
+      assertForbidden(() -> fixture.service.removeOutdatedFlight(1));
     }
   }
 
@@ -216,6 +218,64 @@ class FlightAdminServiceTest {
     assertEquals(Fixture.FIXED_NOW, fixture.lastChangedAt);
   }
 
+  @Test
+  void removesOnlyOutdatedUnreferencedFlights() {
+    Fixture fixture = new Fixture();
+    fixture.login(UserRole.SYSTEM_ADMINISTRATOR);
+
+    // Upcoming scheduled flight cannot be removed.
+    FlightDetails upcoming = fixture.service.createFlight(validCommand(180));
+    AccessFailure notOutdated =
+        assertThrows(
+            AccessFailure.class,
+            () -> fixture.service.removeOutdatedFlight(upcoming.summary().flightId()));
+    assertEquals(AccessFailure.Code.VALIDATION, notOutdated.code());
+
+    // Cancelled flight WITH reservation history cannot be deleted.
+    fixture.service.updateFlight(
+        new FlightUpdateCommand(
+            upcoming.summary().flightId(),
+            0,
+            3,
+            180,
+            upcoming.summary().departureAtUtc(),
+            upcoming.summary().arrivalAtUtc(),
+            49800,
+            "CAD",
+            FlightScheduleStatus.CANCELLED));
+    fixture.hasReservationReferences = true;
+    AccessFailure referenced =
+        assertThrows(
+            AccessFailure.class,
+            () -> fixture.service.removeOutdatedFlight(upcoming.summary().flightId()));
+    assertEquals(AccessFailure.Code.VALIDATION, referenced.code());
+    assertTrue(referenced.getMessage().contains("reservation records"));
+
+    // Cancelled flight WITHOUT reservation history is removed cleanly.
+    fixture.hasReservationReferences = false;
+    FlightDetails removed = fixture.service.removeOutdatedFlight(upcoming.summary().flightId());
+    assertEquals("AC205", removed.summary().flightNumber());
+    assertTrue(fixture.service.listAllFlights().isEmpty());
+
+    // Past-departure scheduled flight without reservations is also removable.
+    FlightDetails pastFlight =
+        fixture.service.createFlight(
+            new FlightCreateCommand(
+                "AC101",
+                1,
+                2,
+                3,
+                180,
+                Instant.parse("2026-12-01T10:00:00Z"),
+                Instant.parse("2026-12-01T15:00:00Z"),
+                49800,
+                "CAD"));
+    FlightDetails removedPast =
+        fixture.service.removeOutdatedFlight(pastFlight.summary().flightId());
+    assertEquals("AC101", removedPast.summary().flightNumber());
+    assertTrue(fixture.service.listAllFlights().isEmpty());
+  }
+
   private static FlightCreateCommand validCommand(int seats) {
     return new FlightCreateCommand(
         "AC205",
@@ -241,6 +301,7 @@ class FlightAdminServiceTest {
     boolean airlineActive = true;
     boolean routeActive = true;
     boolean aircraftActive = true;
+    boolean hasReservationReferences;
     int bookedSeats;
     long version;
     boolean lastItineraryChanged;
@@ -331,6 +392,16 @@ class FlightAdminServiceTest {
                           item.summary().flightId() != excludeFlightId
                               && item.summary().flightNumber().equals(flightNumber)
                               && item.summary().departureAtUtc().equals(departureAtUtc));
+            }
+
+            @Override
+            public boolean hasReservationReferences(long flightId) {
+              return hasReservationReferences;
+            }
+
+            @Override
+            public void deleteFlight(long flightId) {
+              created.removeIf(item -> item.summary().flightId() == flightId);
             }
 
             @Override

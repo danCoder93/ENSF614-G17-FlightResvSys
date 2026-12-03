@@ -10,6 +10,7 @@ import business.domain.flight.FlightCreateCommand;
 import business.domain.flight.FlightDetails;
 import business.domain.flight.FlightEditData;
 import business.domain.flight.FlightReferenceData;
+import business.domain.flight.FlightScheduleStatus;
 import business.domain.flight.FlightSearchCriteria;
 import business.domain.flight.FlightSummary;
 import business.domain.flight.FlightUpdateCommand;
@@ -190,6 +191,40 @@ public final class FlightAdminService {
           }
           return admin.updateFlight(
               command, principal.accountId(), itineraryChanged, clock.instant());
+        });
+  }
+
+  public FlightDetails removeOutdatedFlight(long flightId) {
+    requireAdminPermission();
+    if (flightId <= 0) {
+      throw validation("flight", "Select a valid flight to remove.");
+    }
+    return transactions.execute(
+        scope -> {
+          FlightAdminRepository admin = scope.admin();
+          FlightEditData current =
+              admin
+                  .findFlightForEdit(flightId)
+                  .orElseThrow(
+                      () ->
+                          validation(
+                              "flight",
+                              "Selected flight is no longer available. Refresh the list."));
+          FlightDetails details = current.details();
+          boolean pastDeparture = !details.summary().departureAtUtc().isAfter(clock.instant());
+          boolean nonScheduled = details.status() != FlightScheduleStatus.SCHEDULED;
+          if (!pastDeparture && !nonScheduled) {
+            throw validation(
+                "flight",
+                "Only outdated flights (past departure or cancelled/departed/completed) can be removed. Cancel the flight first if you want to remove it.");
+          }
+          if (admin.hasReservationReferences(flightId)) {
+            throw validation(
+                "flight",
+                "This flight has reservation records and cannot be deleted. Keep it cancelled or completed to preserve booking history.");
+          }
+          admin.deleteFlight(flightId);
+          return details;
         });
   }
 

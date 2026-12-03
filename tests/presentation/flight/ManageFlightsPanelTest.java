@@ -30,17 +30,21 @@ import org.junit.jupiter.api.Test;
 
 class ManageFlightsPanelTest {
   @Test
-  void populatesTableEnablesEditOnSelectionAndRespectsBusyState() throws Exception {
+  void populatesTableEnablesEditAndRemoveOnSelectionAndRespectsBusyState() throws Exception {
     AtomicInteger reloads = new AtomicInteger();
     AtomicInteger adds = new AtomicInteger();
     List<Long> editedIds = new ArrayList<>();
+    List<FlightDetails> removedFlights = new ArrayList<>();
     FlightDetails sample = sampleDetails(42, 269);
 
     SwingUtilities.invokeAndWait(
         () -> {
           ManageFlightsPanel panel =
               new ManageFlightsPanel(
-                  reloads::incrementAndGet, adds::incrementAndGet, editedIds::add);
+                  reloads::incrementAndGet,
+                  adds::incrementAndGet,
+                  editedIds::add,
+                  removedFlights::add);
           panel.showFlights(List.of(sample));
 
           JTable table = find(panel, "manage-flights.table", JTable.class);
@@ -61,28 +65,35 @@ class ManageFlightsPanelTest {
 
           AbstractButton addButton = find(panel, "manage-flights.add", AbstractButton.class);
           AbstractButton editButton = find(panel, "manage-flights.edit", AbstractButton.class);
+          AbstractButton removeButton = find(panel, "manage-flights.remove", AbstractButton.class);
           AbstractButton refreshButton =
               find(panel, "manage-flights.refresh", AbstractButton.class);
 
           assertFalse(editButton.isEnabled());
+          assertFalse(removeButton.isEnabled());
           table.setRowSelectionInterval(0, 0);
           assertTrue(editButton.isEnabled());
+          assertTrue(removeButton.isEnabled());
 
           addButton.doClick();
           editButton.doClick();
+          removeButton.doClick();
           refreshButton.doClick();
           assertEquals(1, adds.get());
           assertEquals(List.of(42L), editedIds);
+          assertEquals(List.of(sample), removedFlights);
           assertEquals(1, reloads.get());
 
           panel.setBusy(true);
           assertFalse(addButton.isEnabled());
           assertFalse(editButton.isEnabled());
+          assertFalse(removeButton.isEnabled());
           assertFalse(refreshButton.isEnabled());
           assertFalse(table.isEnabled());
           panel.setBusy(false);
           assertTrue(addButton.isEnabled());
           assertTrue(editButton.isEnabled());
+          assertTrue(removeButton.isEnabled());
           assertTrue(refreshButton.isEnabled());
           assertTrue(table.isEnabled());
         });

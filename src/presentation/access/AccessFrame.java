@@ -10,6 +10,7 @@ import business.application.promotion.PromotionService;
 import business.application.reservation.ReservationService;
 import business.domain.access.AuthenticatedPrincipal;
 import business.domain.account.UserRole;
+import business.domain.flight.FlightDetails;
 import business.domain.flight.FlightScheduleStatus;
 import business.domain.flight.FlightSearchCriteria;
 import business.domain.flight.FlightSortStrategy;
@@ -425,7 +426,10 @@ public final class AccessFrame extends JFrame {
 
   private ManageFlightsPanel createManageFlightsPanel() {
     return new ManageFlightsPanel(
-        this::loadAdminFlights, this::openAddFlightDialog, this::openEditFlightDialog);
+        this::loadAdminFlights,
+        this::openAddFlightDialog,
+        this::openEditFlightDialog,
+        this::confirmRemoveFlight);
   }
 
   // Package C uses the same background task runner as all existing tabs.
@@ -713,6 +717,38 @@ public final class AccessFrame extends JFrame {
                                       manageFlightsPanel.setStatus(
                                           AccessErrorMessages.forFailure(failure))));
                 }),
+        failure -> manageFlightsPanel.setStatus(AccessErrorMessages.forFailure(failure)));
+  }
+
+  private void confirmRemoveFlight(FlightDetails flight) {
+    if (manageFlightsPanel == null) {
+      return;
+    }
+    FlightSummary summary = flight.summary();
+    int choice =
+        JOptionPane.showConfirmDialog(
+            this,
+            "Remove outdated flight "
+                + summary.flightNumber()
+                + " ("
+                + summary.originCode()
+                + " -> "
+                + summary.destinationCode()
+                + ")?\nThis action cannot be undone.",
+            "Remove outdated flight",
+            JOptionPane.YES_NO_OPTION,
+            JOptionPane.WARNING_MESSAGE);
+    if (choice != JOptionPane.YES_OPTION) {
+      return;
+    }
+    submit(
+        homeGeneration,
+        true,
+        () -> flightAdmin.removeOutdatedFlight(summary.flightId()),
+        removed -> {
+          manageFlightsPanel.setStatus("Flight " + removed.summary().flightNumber() + " removed.");
+          SwingUtilities.invokeLater(this::loadAdminFlights);
+        },
         failure -> manageFlightsPanel.setStatus(AccessErrorMessages.forFailure(failure)));
   }
 

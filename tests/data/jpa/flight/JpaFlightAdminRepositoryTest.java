@@ -260,6 +260,122 @@ class JpaFlightAdminRepositoryTest {
     }
   }
 
+  @Test
+  void removesOutdatedUnreferencedFlightAndProtectsFlightsWithReservationOrRevisionHistory(
+      @TempDir Path dir) throws Exception {
+    Path dbPath = dir.resolve("admin-remove.db");
+    var dataSource = SqliteDataSourceFactory.create(new DatabaseSettings(dbPath));
+    DatabaseMigrator.migrate(dataSource);
+
+    long adminId = accountId(dataSource, "alex.chen@flight-resv.test");
+    long agentId = accountId(dataSource, "taylor.brooks@flight-resv.test");
+    Instant now = Instant.parse("2026-12-03T12:00:00Z");
+
+    long removedFlightId;
+    try (EntityManagerFactory emf = JpaBootstrap.createEntityManagerFactory(dataSource)) {
+      TransactionBoundary<FlightRepositoryScope> flightTx =
+          new JpaTransactionBoundary<>(emf, JpaFlightRepositoryScope::new);
+      TransactionBoundary<ReservationRepository> bookingTx =
+          new JpaTransactionBoundary<>(emf, JpaReservationRepository::new);
+      SessionManager session = new SessionManager();
+      AuthorizationPolicy policy = new AuthorizationPolicy();
+      Clock fixedClock = Clock.fixed(now, ZoneOffset.UTC);
+      FlightAdminService adminService =
+          new FlightAdminService(flightTx, session, policy, fixedClock);
+      ReservationService reservationService =
+          new ReservationService(bookingTx, session, policy, fixedClock);
+
+      login(session, adminId, UserRole.SYSTEM_ADMINISTRATOR);
+      List<FlightDetails> all = adminService.listAllFlights();
+      long unreferencedId = findFlightId(all, "AC113");
+      long cx450Id = findFlightId(all, "CX450");
+      long ac112Id = findFlightId(all, "AC112");
+
+      // Upcoming scheduled flight AC113 cannot be removed yet.
+      assertThrows(AccessFailure.class, () -> adminService.removeOutdatedFlight(unreferencedId));
+
+      // Cancel AC113 (no reservations) -> now removal succeeds!
+      FlightEditData ac113Edit = adminService.loadFlightForEdit(unreferencedId).orElseThrow();
+      adminService.updateFlight(
+          new FlightUpdateCommand(
+              unreferencedId,
+              ac113Edit.version(),
+              ac113Edit.aircraftId(),
+              ac113Edit.details().summary().seatCapacity(),
+              ac113Edit.details().summary().departureAtUtc(),
+              ac113Edit.details().summary().arrivalAtUtc(),
+              ac113Edit.details().summary().fareMinor(),
+              ac113Edit.details().summary().fareCurrency(),
+              FlightScheduleStatus.CANCELLED));
+      FlightDetails removed = adminService.removeOutdatedFlight(unreferencedId);
+      removedFlightId = removed.summary().flightId();
+      assertEquals("AC113", removed.summary().flightNumber());
+      assertTrue(adminService.loadFlightForEdit(removedFlightId).isEmpty());
+
+      // Cancel CX450 (has cancelled reservation history) -> deletion must be blocked safely.
+      FlightEditData cxEdit = adminService.loadFlightForEdit(cx450Id).orElseThrow();
+      adminService.updateFlight(
+          new FlightUpdateCommand(
+              cx450Id,
+              cxEdit.version(),
+              cxEdit.aircraftId(),
+              cxEdit.details().summary().seatCapacity(),
+              cxEdit.details().summary().departureAtUtc(),
+              cxEdit.details().summary().arrivalAtUtc(),
+              cxEdit.details().summary().fareMinor(),
+              cxEdit.details().summary().fareCurrency(),
+              FlightScheduleStatus.CANCELLED));
+      AccessFailure cxBlocked =
+          assertThrows(AccessFailure.class, () -> adminService.removeOutdatedFlight(cx450Id));
+      assertEquals(AccessFailure.Code.VALIDATION, cxBlocked.code());
+      assertTrue(adminService.loadFlightForEdit(cx450Id).isPresent());
+
+      // Move Sam Rivera's booking off AC112 onto another flight, then cancel AC112:
+      // AC112 has NO current reservation rows, ONLY reservation_revision history -> still blocked!
+      session.clear();
+      login(session, agentId, UserRole.FLIGHT_AGENT);
+      Reservation samBooking =
+          reservationService.list().stream()
+              .filter(r -> r.flightId() == ac112Id)
+              .findFirst()
+              .orElseThrow();
+      FlightSummary replacement =
+          reservationService.replacementFlights().stream()
+              .filter(f -> f.flightNumber().equals("AA1"))
+              .findFirst()
+              .orElseThrow();
+      reservationService.modify(samBooking.id(), samBooking.revision(), replacement, 1);
+
+      session.clear();
+      login(session, adminId, UserRole.SYSTEM_ADMINISTRATOR);
+      FlightEditData ac112Edit = adminService.loadFlightForEdit(ac112Id).orElseThrow();
+      assertEquals(0, ac112Edit.bookedSeats());
+      adminService.updateFlight(
+          new FlightUpdateCommand(
+              ac112Id,
+              ac112Edit.version(),
+              ac112Edit.aircraftId(),
+              ac112Edit.details().summary().seatCapacity(),
+              ac112Edit.details().summary().departureAtUtc(),
+              ac112Edit.details().summary().arrivalAtUtc(),
+              ac112Edit.details().summary().fareMinor(),
+              ac112Edit.details().summary().fareCurrency(),
+              FlightScheduleStatus.CANCELLED));
+      AccessFailure revisionBlocked =
+          assertThrows(AccessFailure.class, () -> adminService.removeOutdatedFlight(ac112Id));
+      assertEquals(AccessFailure.Code.VALIDATION, revisionBlocked.code());
+      assertTrue(adminService.loadFlightForEdit(ac112Id).isPresent());
+    }
+
+    // Reopen database and confirm AC113 stayed deleted.
+    try (EntityManagerFactory emf = JpaBootstrap.createEntityManagerFactory(dataSource)) {
+      TransactionBoundary<FlightRepositoryScope> flightTx =
+          new JpaTransactionBoundary<>(emf, JpaFlightRepositoryScope::new);
+      assertTrue(
+          flightTx.execute(scope -> scope.admin().findFlightForEdit(removedFlightId)).isEmpty());
+    }
+  }
+
   private static long findFlightId(List<FlightDetails> flights, String flightNumber) {
     return flights.stream()
         .filter(item -> item.summary().flightNumber().equals(flightNumber))
