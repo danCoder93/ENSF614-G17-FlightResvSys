@@ -5,8 +5,10 @@ import business.domain.flight.FlightSummary;
 import java.awt.BorderLayout;
 import java.awt.Component;
 import java.awt.FlowLayout;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.LongConsumer;
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
 import javax.swing.JComponent;
@@ -41,14 +43,19 @@ public final class ManageFlightsPanel extends JPanel {
       };
   private final JTable table = new JTable(model);
   private final JButton addFlight = new JButton("Add flight");
+  private final JButton editFlight = new JButton("Edit / Reschedule");
   private final JButton refresh = new JButton("Refresh flights");
   private final JLabel status = new JLabel(" ");
   private final Runnable onReload;
   private final Runnable onAddFlight;
+  private final LongConsumer onEditFlight;
+  private final List<FlightDetails> displayedFlights = new ArrayList<>();
+  private boolean busy;
 
-  public ManageFlightsPanel(Runnable onReload, Runnable onAddFlight) {
+  public ManageFlightsPanel(Runnable onReload, Runnable onAddFlight, LongConsumer onEditFlight) {
     this.onReload = Objects.requireNonNull(onReload, "onReload");
     this.onAddFlight = Objects.requireNonNull(onAddFlight, "onAddFlight");
+    this.onEditFlight = Objects.requireNonNull(onEditFlight, "onEditFlight");
     setLayout(new BorderLayout(12, 12));
     setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
 
@@ -57,16 +64,27 @@ public final class ManageFlightsPanel extends JPanel {
     table.setFillsViewportHeight(true);
     table.getTableHeader().setReorderingAllowed(false);
     table.setDefaultRenderer(Object.class, new LiteralCellRenderer());
+    table
+        .getSelectionModel()
+        .addListSelectionListener(
+            event -> {
+              if (!event.getValueIsAdjusting()) {
+                updateActionStates();
+              }
+            });
     add(new JScrollPane(table), BorderLayout.CENTER);
 
     addFlight.setName("manage-flights.add");
+    editFlight.setName("manage-flights.edit");
     refresh.setName("manage-flights.refresh");
     status.setName("manage-flights.status");
     addFlight.addActionListener(event -> this.onAddFlight.run());
+    editFlight.addActionListener(event -> triggerEditSelected());
     refresh.addActionListener(event -> this.onReload.run());
 
     JPanel actions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
     actions.add(addFlight);
+    actions.add(editFlight);
     actions.add(refresh);
 
     JPanel footer = new JPanel(new BorderLayout(6, 6));
@@ -79,6 +97,8 @@ public final class ManageFlightsPanel extends JPanel {
 
   public void showFlights(List<FlightDetails> flights) {
     Objects.requireNonNull(flights, "flights");
+    displayedFlights.clear();
+    displayedFlights.addAll(flights);
     model.setRowCount(0);
     for (FlightDetails details : flights) {
       FlightSummary summary = details.summary();
@@ -96,6 +116,8 @@ public final class ManageFlightsPanel extends JPanel {
             booked + " / " + summary.seatCapacity()
           });
     }
+    table.clearSelection();
+    updateActionStates();
     if (flights.isEmpty()) {
       setStatus("No flights in the system.");
     } else if (flights.size() == 1) {
@@ -106,13 +128,31 @@ public final class ManageFlightsPanel extends JPanel {
   }
 
   public void setBusy(boolean busy) {
+    this.busy = busy;
     addFlight.setEnabled(!busy);
     refresh.setEnabled(!busy);
     table.setEnabled(!busy);
+    updateActionStates();
   }
 
   public void setStatus(String message) {
     status.setText(message == null || message.isBlank() ? " " : message);
+  }
+
+  private void triggerEditSelected() {
+    FlightDetails selected = selectedFlight();
+    if (selected != null && !busy) {
+      onEditFlight.accept(selected.summary().flightId());
+    }
+  }
+
+  private FlightDetails selectedFlight() {
+    int row = table.getSelectedRow();
+    return row < 0 || row >= displayedFlights.size() ? null : displayedFlights.get(row);
+  }
+
+  private void updateActionStates() {
+    editFlight.setEnabled(!busy && selectedFlight() != null);
   }
 
   private static final class LiteralCellRenderer extends DefaultTableCellRenderer {

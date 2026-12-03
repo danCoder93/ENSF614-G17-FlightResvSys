@@ -39,6 +39,7 @@ import javax.swing.JTabbedPane;
 import javax.swing.JTextArea;
 import javax.swing.SwingUtilities;
 import presentation.flight.AddFlightDialog;
+import presentation.flight.EditFlightDialog;
 import presentation.flight.FlightSchedulesPanel;
 import presentation.flight.FlightsPanel;
 import presentation.flight.ManageFlightsPanel;
@@ -423,7 +424,8 @@ public final class AccessFrame extends JFrame {
   }
 
   private ManageFlightsPanel createManageFlightsPanel() {
-    return new ManageFlightsPanel(this::loadAdminFlights, this::openAddFlightDialog);
+    return new ManageFlightsPanel(
+        this::loadAdminFlights, this::openAddFlightDialog, this::openEditFlightDialog);
   }
 
   // Package C uses the same background task runner as all existing tabs.
@@ -666,6 +668,45 @@ public final class AccessFrame extends JFrame {
                                   created -> {
                                     manageFlightsPanel.setStatus(
                                         "Flight " + created.summary().flightNumber() + " created.");
+                                    SwingUtilities.invokeLater(this::loadAdminFlights);
+                                  },
+                                  failure ->
+                                      manageFlightsPanel.setStatus(
+                                          AccessErrorMessages.forFailure(failure))));
+                }),
+        failure -> manageFlightsPanel.setStatus(AccessErrorMessages.forFailure(failure)));
+  }
+
+  private void openEditFlightDialog(long flightId) {
+    if (manageFlightsPanel == null) {
+      return;
+    }
+    long generation = homeGeneration;
+    submit(
+        generation,
+        false,
+        () -> flightAdmin.loadFlightForEdit(flightId),
+        maybeEditData ->
+            SwingUtilities.invokeLater(
+                () -> {
+                  if (manageFlightsPanel == null || generation != session.generation()) {
+                    return;
+                  }
+                  if (maybeEditData.isEmpty()) {
+                    manageFlightsPanel.setStatus(
+                        "Selected flight is no longer available. Refresh the list.");
+                    return;
+                  }
+                  EditFlightDialog.show(this, maybeEditData.orElseThrow())
+                      .ifPresent(
+                          command ->
+                              submit(
+                                  generation,
+                                  true,
+                                  () -> flightAdmin.updateFlight(command),
+                                  updated -> {
+                                    manageFlightsPanel.setStatus(
+                                        "Flight " + updated.summary().flightNumber() + " updated.");
                                     SwingUtilities.invokeLater(this::loadAdminFlights);
                                   },
                                   failure ->

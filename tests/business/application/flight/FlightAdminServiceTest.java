@@ -1,7 +1,9 @@
 package business.application.flight;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import business.application.access.SessionManager;
 import business.domain.access.AccessFailure;
@@ -12,18 +14,22 @@ import business.domain.flight.AircraftOption;
 import business.domain.flight.AirlineOption;
 import business.domain.flight.FlightCreateCommand;
 import business.domain.flight.FlightDetails;
+import business.domain.flight.FlightEditData;
 import business.domain.flight.FlightReferenceData;
 import business.domain.flight.FlightScheduleStatus;
 import business.domain.flight.FlightSearchCriteria;
 import business.domain.flight.FlightSummary;
+import business.domain.flight.FlightUpdateCommand;
 import business.domain.flight.RouteOption;
 import business.interfaces.flight.FlightAdminRepository;
 import business.interfaces.flight.FlightQueryRepository;
 import business.interfaces.flight.FlightRepositoryScope;
 import business.interfaces.persistence.TransactionBoundary;
 import business.interfaces.persistence.TransactionWork;
+import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -32,21 +38,34 @@ import org.junit.jupiter.api.Test;
 class FlightAdminServiceTest {
   @Test
   void rejectsUnauthenticatedCustomerAndAgentAccess() {
-    FlightCreateCommand command = validCommand(180);
+    FlightCreateCommand create = validCommand(180);
+    FlightUpdateCommand update =
+        new FlightUpdateCommand(
+            1,
+            0,
+            3,
+            190,
+            Instant.parse("2026-12-20T17:00:00Z"),
+            Instant.parse("2026-12-20T22:00:00Z"),
+            51000,
+            "CAD",
+            FlightScheduleStatus.SCHEDULED);
 
-    // Logged out
     Fixture loggedOut = new Fixture();
     assertForbidden(loggedOut.service::listAllFlights);
     assertForbidden(loggedOut.service::loadCreateOptions);
-    assertForbidden(() -> loggedOut.service.createFlight(command));
+    assertForbidden(() -> loggedOut.service.loadFlightForEdit(1));
+    assertForbidden(() -> loggedOut.service.createFlight(create));
+    assertForbidden(() -> loggedOut.service.updateFlight(update));
 
-    // Customer & Flight Agent
     for (UserRole role : List.of(UserRole.CUSTOMER, UserRole.FLIGHT_AGENT)) {
       Fixture fixture = new Fixture();
       fixture.login(role);
       assertForbidden(fixture.service::listAllFlights);
       assertForbidden(fixture.service::loadCreateOptions);
-      assertForbidden(() -> fixture.service.createFlight(command));
+      assertForbidden(() -> fixture.service.loadFlightForEdit(1));
+      assertForbidden(() -> fixture.service.createFlight(create));
+      assertForbidden(() -> fixture.service.updateFlight(update));
     }
   }
 
@@ -60,18 +79,15 @@ class FlightAdminServiceTest {
     assertEquals(1, options.activeRoutes().size());
     assertEquals(1, options.activeAircraft().size());
 
-    // Seat capacity exceeding aircraft capacity (200) fails validation.
     AccessFailure overCapacity =
         assertThrows(AccessFailure.class, () -> fixture.service.createFlight(validCommand(201)));
     assertEquals(AccessFailure.Code.VALIDATION, overCapacity.code());
 
-    // Valid creation succeeds.
     FlightDetails created = fixture.service.createFlight(validCommand(180));
     assertEquals("AC205", created.summary().flightNumber());
     assertEquals(180, created.summary().availableSeats());
     assertEquals(1, fixture.service.listAllFlights().size());
 
-    // Duplicate (airline, flightNumber, departureAtUtc) fails validation.
     AccessFailure duplicate =
         assertThrows(AccessFailure.class, () -> fixture.service.createFlight(validCommand(180)));
     assertEquals(AccessFailure.Code.VALIDATION, duplicate.code());
@@ -100,6 +116,106 @@ class FlightAdminServiceTest {
     assertEquals(AccessFailure.Code.VALIDATION, retiredAircraft.code());
   }
 
+  @Test
+  void validatesUpdateConstraintsStaleVersionAndTracksItineraryChange() {
+    Fixture fixture = new Fixture();
+    fixture.login(UserRole.SYSTEM_ADMINISTRATOR);
+    FlightDetails created = fixture.service.createFlight(validCommand(180));
+    long flightId = created.summary().flightId();
+    fixture.bookedSeats = 12;
+
+    // Stale version fails with STALE_EDIT.
+    AccessFailure stale =
+        assertThrows(
+            AccessFailure.class,
+            () ->
+                fixture.service.updateFlight(
+                    new FlightUpdateCommand(
+                        flightId,
+                        99,
+                        3,
+                        180,
+                        created.summary().departureAtUtc(),
+                        created.summary().arrivalAtUtc(),
+                        52000,
+                        "CAD",
+                        FlightScheduleStatus.SCHEDULED)));
+    assertEquals(AccessFailure.Code.STALE_EDIT, stale.code());
+
+    // No-op update fails validation.
+    AccessFailure unchanged =
+        assertThrows(
+            AccessFailure.class,
+            () ->
+                fixture.service.updateFlight(
+                    new FlightUpdateCommand(
+                        flightId,
+                        0,
+                        3,
+                        180,
+                        created.summary().departureAtUtc(),
+                        created.summary().arrivalAtUtc(),
+                        49800,
+                        "CAD",
+                        FlightScheduleStatus.SCHEDULED)));
+    assertEquals(AccessFailure.Code.VALIDATION, unchanged.code());
+
+    // Capacity below booked seats fails validation.
+    AccessFailure belowBooked =
+        assertThrows(
+            AccessFailure.class,
+            () ->
+                fixture.service.updateFlight(
+                    new FlightUpdateCommand(
+                        flightId,
+                        0,
+                        3,
+                        11,
+                        created.summary().departureAtUtc(),
+                        created.summary().arrivalAtUtc(),
+                        49800,
+                        "CAD",
+                        FlightScheduleStatus.SCHEDULED)));
+    assertEquals(AccessFailure.Code.VALIDATION, belowBooked.code());
+
+    // Fare-only update does NOT mark itineraryChanged.
+    FlightDetails fareUpdated =
+        fixture.service.updateFlight(
+            new FlightUpdateCommand(
+                flightId,
+                0,
+                3,
+                190,
+                created.summary().departureAtUtc(),
+                created.summary().arrivalAtUtc(),
+                52500,
+                "CAD",
+                FlightScheduleStatus.SCHEDULED));
+    assertFalse(fixture.lastItineraryChanged);
+    assertEquals(52500, fareUpdated.summary().fareMinor());
+    assertEquals(190, fareUpdated.summary().seatCapacity());
+
+    // Reschedule marks itineraryChanged = true and passes actor & clock instant.
+    Instant nextDeparture = Instant.parse("2026-12-21T17:00:00Z");
+    Instant nextArrival = Instant.parse("2026-12-21T22:00:00Z");
+    FlightDetails rescheduled =
+        fixture.service.updateFlight(
+            new FlightUpdateCommand(
+                flightId,
+                1,
+                3,
+                190,
+                nextDeparture,
+                nextArrival,
+                52500,
+                "CAD",
+                FlightScheduleStatus.SCHEDULED));
+    assertTrue(fixture.lastItineraryChanged);
+    assertEquals(nextDeparture, rescheduled.summary().departureAtUtc());
+    assertEquals(10L, fixture.lastActorId);
+    assertEquals(Fixture.FIXED_NOW, fixture.lastChangedAt);
+  }
+
   private static FlightCreateCommand validCommand(int seats) {
     return new FlightCreateCommand(
         "AC205",
@@ -119,11 +235,17 @@ class FlightAdminServiceTest {
   }
 
   private static final class Fixture {
+    static final Instant FIXED_NOW = Instant.parse("2026-12-03T06:00:00Z");
     final SessionManager session = new SessionManager();
     final List<FlightDetails> created = new ArrayList<>();
     boolean airlineActive = true;
     boolean routeActive = true;
     boolean aircraftActive = true;
+    int bookedSeats;
+    long version;
+    boolean lastItineraryChanged;
+    long lastActorId;
+    Instant lastChangedAt;
     final FlightAdminService service;
 
     Fixture() {
@@ -180,12 +302,34 @@ class FlightAdminServiceTest {
             }
 
             @Override
+            public Optional<FlightEditData> findFlightForEdit(long flightId) {
+              return created.stream()
+                  .filter(item -> item.summary().flightId() == flightId)
+                  .findFirst()
+                  .map(
+                      details ->
+                          new FlightEditData(
+                              details, 1, 3, version, bookedSeats, List.of(aircraft())));
+            }
+
+            @Override
             public boolean existsFlight(
                 long airlineId, String flightNumber, Instant departureAtUtc) {
               return created.stream()
                   .anyMatch(
                       item ->
                           item.summary().flightNumber().equals(flightNumber)
+                              && item.summary().departureAtUtc().equals(departureAtUtc));
+            }
+
+            @Override
+            public boolean existsOtherFlight(
+                long excludeFlightId, long airlineId, String flightNumber, Instant departureAtUtc) {
+              return created.stream()
+                  .anyMatch(
+                      item ->
+                          item.summary().flightId() != excludeFlightId
+                              && item.summary().flightNumber().equals(flightNumber)
                               && item.summary().departureAtUtc().equals(departureAtUtc));
             }
 
@@ -219,6 +363,52 @@ class FlightAdminServiceTest {
               created.add(details);
               return details;
             }
+
+            @Override
+            public FlightDetails updateFlight(
+                FlightUpdateCommand command,
+                long actorAccountId,
+                boolean itineraryChanged,
+                Instant changedAtUtc) {
+              lastItineraryChanged = itineraryChanged;
+              lastActorId = actorAccountId;
+              lastChangedAt = changedAtUtc;
+              version++;
+              FlightDetails existing =
+                  created.stream()
+                      .filter(item -> item.summary().flightId() == command.flightId())
+                      .findFirst()
+                      .orElseThrow();
+              FlightSummary old = existing.summary();
+              FlightSummary updatedSummary =
+                  new FlightSummary(
+                      old.flightId(),
+                      old.flightNumber(),
+                      old.airlineCode(),
+                      old.airlineName(),
+                      old.originCode(),
+                      old.originName(),
+                      old.originTimeZone(),
+                      old.destinationCode(),
+                      old.destinationName(),
+                      old.destinationTimeZone(),
+                      command.departureAtUtc(),
+                      command.arrivalAtUtc(),
+                      command.fareMinor(),
+                      command.fareCurrency(),
+                      command.seatCapacity(),
+                      command.seatCapacity() - bookedSeats);
+              FlightDetails updated =
+                  new FlightDetails(
+                      updatedSummary,
+                      existing.aircraftModel(),
+                      existing.aircraftRegistration(),
+                      existing.routeDistanceMeters(),
+                      command.status());
+              created.replaceAll(
+                  item -> item.summary().flightId() == command.flightId() ? updated : item);
+              return updated;
+            }
           };
       FlightRepositoryScope scope =
           new FlightRepositoryScope() {
@@ -239,7 +429,12 @@ class FlightAdminServiceTest {
               return work.execute(scope);
             }
           };
-      service = new FlightAdminService(transactions, session, new AuthorizationPolicy());
+      service =
+          new FlightAdminService(
+              transactions,
+              session,
+              new AuthorizationPolicy(),
+              Clock.fixed(FIXED_NOW, ZoneOffset.UTC));
     }
 
     void login(UserRole role) {

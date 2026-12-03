@@ -10,12 +10,15 @@ import business.domain.flight.AircraftOption;
 import business.domain.flight.AirlineOption;
 import business.domain.flight.FlightCreateCommand;
 import business.domain.flight.FlightDetails;
+import business.domain.flight.FlightEditData;
 import business.domain.flight.FlightScheduleStatus;
 import business.domain.flight.FlightSummary;
+import business.domain.flight.FlightUpdateCommand;
 import business.domain.flight.RouteOption;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import javax.swing.AbstractButton;
@@ -27,37 +30,17 @@ import org.junit.jupiter.api.Test;
 
 class ManageFlightsPanelTest {
   @Test
-  void populatesTableTriggersAddAndRefreshAndRespectsBusyState() throws Exception {
+  void populatesTableEnablesEditOnSelectionAndRespectsBusyState() throws Exception {
     AtomicInteger reloads = new AtomicInteger();
     AtomicInteger adds = new AtomicInteger();
-    FlightDetails sample =
-        new FlightDetails(
-            new FlightSummary(
-                1,
-                "AC112",
-                "AC",
-                "Air Canada",
-                "YVR",
-                "Vancouver International Airport",
-                ZoneId.of("America/Vancouver"),
-                "YYZ",
-                "Toronto Pearson International Airport",
-                ZoneId.of("America/Toronto"),
-                Instant.parse("2026-12-15T16:00:00Z"),
-                Instant.parse("2026-12-15T22:00:00Z"),
-                49800,
-                "CAD",
-                270,
-                269),
-            "Boeing 787-9",
-            "DEMO-YVR-YYZ",
-            3_350_000L,
-            FlightScheduleStatus.SCHEDULED);
+    List<Long> editedIds = new ArrayList<>();
+    FlightDetails sample = sampleDetails(42, 269);
 
     SwingUtilities.invokeAndWait(
         () -> {
           ManageFlightsPanel panel =
-              new ManageFlightsPanel(reloads::incrementAndGet, adds::incrementAndGet);
+              new ManageFlightsPanel(
+                  reloads::incrementAndGet, adds::incrementAndGet, editedIds::add);
           panel.showFlights(List.of(sample));
 
           JTable table = find(panel, "manage-flights.table", JTable.class);
@@ -77,19 +60,29 @@ class ManageFlightsPanelTest {
               "Showing 1 flight.", find(panel, "manage-flights.status", JLabel.class).getText());
 
           AbstractButton addButton = find(panel, "manage-flights.add", AbstractButton.class);
+          AbstractButton editButton = find(panel, "manage-flights.edit", AbstractButton.class);
           AbstractButton refreshButton =
               find(panel, "manage-flights.refresh", AbstractButton.class);
+
+          assertFalse(editButton.isEnabled());
+          table.setRowSelectionInterval(0, 0);
+          assertTrue(editButton.isEnabled());
+
           addButton.doClick();
+          editButton.doClick();
           refreshButton.doClick();
           assertEquals(1, adds.get());
+          assertEquals(List.of(42L), editedIds);
           assertEquals(1, reloads.get());
 
           panel.setBusy(true);
           assertFalse(addButton.isEnabled());
+          assertFalse(editButton.isEnabled());
           assertFalse(refreshButton.isEnabled());
           assertFalse(table.isEnabled());
           panel.setBusy(false);
           assertTrue(addButton.isEnabled());
+          assertTrue(editButton.isEnabled());
           assertTrue(refreshButton.isEnabled());
           assertTrue(table.isEnabled());
         });
@@ -133,15 +126,12 @@ class ManageFlightsPanelTest {
     assertEquals(49850, command.fareMinor());
     assertEquals("CAD", command.fareCurrency());
 
-    // Zero-decimal currency conversion
     assertEquals(19800, AddFlightDialog.parseFareMinor("19800", "JPY"));
 
-    // Rejects decimals on zero-decimal currency
     AccessFailure jpyDecimals =
         assertThrows(AccessFailure.class, () -> AddFlightDialog.parseFareMinor("198.5", "JPY"));
     assertEquals(AccessFailure.Code.VALIDATION, jpyDecimals.code());
 
-    // Rejects seat capacity exceeding aircraft capacity
     AccessFailure tooManySeats =
         assertThrows(
             AccessFailure.class,
@@ -158,7 +148,6 @@ class ManageFlightsPanelTest {
                     "CAD"));
     assertEquals(AccessFailure.Code.VALIDATION, tooManySeats.code());
 
-    // Rejects malformed departure timestamp
     AccessFailure badTime =
         assertThrows(
             AccessFailure.class,
@@ -174,6 +163,74 @@ class ManageFlightsPanelTest {
                     "498.00",
                     "CAD"));
     assertEquals(AccessFailure.Code.VALIDATION, badTime.code());
+  }
+
+  @Test
+  void editFlightDialogValidatesBookedSeatsBoundsAndFormatsFares() {
+    AircraftOption aircraft = new AircraftOption(3, "Boeing 787-9", "DEMO-YVR-YYZ", 296, true);
+    FlightDetails details = sampleDetails(42, 260);
+    FlightEditData editData = new FlightEditData(details, 1, 3, 2, 10, List.of(aircraft));
+
+    assertEquals("498.00", EditFlightDialog.formatFareInput(49800, "CAD"));
+    assertEquals("19800", EditFlightDialog.formatFareInput(19800, "JPY"));
+
+    FlightUpdateCommand command =
+        EditFlightDialog.parseCommand(
+            editData,
+            aircraft,
+            FlightScheduleStatus.SCHEDULED,
+            "2026-12-20 09:00",
+            "2026-12-20 18:00",
+            "250",
+            "525.00",
+            "cad");
+    assertEquals(42L, command.flightId());
+    assertEquals(2L, command.expectedVersion());
+    assertEquals(250, command.seatCapacity());
+    assertEquals(52500, command.fareMinor());
+    assertEquals("CAD", command.fareCurrency());
+
+    // Capacity below currently booked seats (10) fails validation.
+    AccessFailure belowBooked =
+        assertThrows(
+            AccessFailure.class,
+            () ->
+                EditFlightDialog.parseCommand(
+                    editData,
+                    aircraft,
+                    FlightScheduleStatus.SCHEDULED,
+                    "2026-12-20 09:00",
+                    "2026-12-20 18:00",
+                    "9",
+                    "525.00",
+                    "CAD"));
+    assertEquals(AccessFailure.Code.VALIDATION, belowBooked.code());
+    assertTrue(belowBooked.getMessage().contains("10"));
+  }
+
+  private static FlightDetails sampleDetails(long flightId, int availableSeats) {
+    return new FlightDetails(
+        new FlightSummary(
+            flightId,
+            "AC112",
+            "AC",
+            "Air Canada",
+            "YVR",
+            "Vancouver International Airport",
+            ZoneId.of("America/Vancouver"),
+            "YYZ",
+            "Toronto Pearson International Airport",
+            ZoneId.of("America/Toronto"),
+            Instant.parse("2026-12-15T16:00:00Z"),
+            Instant.parse("2026-12-15T22:00:00Z"),
+            49800,
+            "CAD",
+            270,
+            availableSeats),
+        "Boeing 787-9",
+        "DEMO-YVR-YYZ",
+        3_350_000L,
+        FlightScheduleStatus.SCHEDULED);
   }
 
   private static <T extends JComponent> T find(JComponent root, String name, Class<T> type) {

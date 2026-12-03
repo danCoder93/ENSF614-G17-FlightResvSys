@@ -8,29 +8,44 @@ import business.domain.flight.AircraftOption;
 import business.domain.flight.AirlineOption;
 import business.domain.flight.FlightCreateCommand;
 import business.domain.flight.FlightDetails;
+import business.domain.flight.FlightEditData;
 import business.domain.flight.FlightReferenceData;
 import business.domain.flight.FlightSearchCriteria;
+import business.domain.flight.FlightSummary;
+import business.domain.flight.FlightUpdateCommand;
 import business.domain.flight.RouteOption;
 import business.interfaces.access.CurrentSession;
 import business.interfaces.flight.FlightAdminRepository;
 import business.interfaces.flight.FlightRepositoryScope;
 import business.interfaces.persistence.TransactionBoundary;
+import java.time.Clock;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 
 /** Coordinates administrator-only flight management operations. */
 public final class FlightAdminService {
   private final TransactionBoundary<FlightRepositoryScope> transactions;
   private final CurrentSession session;
   private final AuthorizationPolicy authorization;
+  private final Clock clock;
 
   public FlightAdminService(
       TransactionBoundary<FlightRepositoryScope> transactions,
       CurrentSession session,
       AuthorizationPolicy authorization) {
+    this(transactions, session, authorization, Clock.systemUTC());
+  }
+
+  public FlightAdminService(
+      TransactionBoundary<FlightRepositoryScope> transactions,
+      CurrentSession session,
+      AuthorizationPolicy authorization,
+      Clock clock) {
     this.transactions = Objects.requireNonNull(transactions, "transactions");
     this.session = Objects.requireNonNull(session, "session");
     this.authorization = Objects.requireNonNull(authorization, "authorization");
+    this.clock = Objects.requireNonNull(clock, "clock");
   }
 
   public List<FlightDetails> listAllFlights() {
@@ -48,6 +63,14 @@ public final class FlightAdminService {
           return new FlightReferenceData(
               admin.findActiveAirlines(), admin.findActiveRoutes(), admin.findActiveAircraft());
         });
+  }
+
+  public Optional<FlightEditData> loadFlightForEdit(long flightId) {
+    requireAdminPermission();
+    if (flightId <= 0) {
+      return Optional.empty();
+    }
+    return transactions.execute(scope -> scope.admin().findFlightForEdit(flightId));
   }
 
   public FlightDetails createFlight(FlightCreateCommand command) {
@@ -99,6 +122,88 @@ public final class FlightAdminService {
                   command.fareMinor(),
                   command.fareCurrency()));
         });
+  }
+
+  public FlightDetails updateFlight(FlightUpdateCommand command) {
+    AuthenticatedPrincipal principal = requireAdminPermission();
+    Objects.requireNonNull(command, "command");
+    return transactions.execute(
+        scope -> {
+          FlightAdminRepository admin = scope.admin();
+          FlightEditData current =
+              admin
+                  .findFlightForEdit(command.flightId())
+                  .orElseThrow(
+                      () ->
+                          validation(
+                              "flight",
+                              "Selected flight is no longer available. Refresh the list."));
+          if (current.version() != command.expectedVersion()) {
+            throw new AccessFailure(
+                AccessFailure.Code.STALE_EDIT,
+                null,
+                "The flight changed. Refresh and review it before saving again.");
+          }
+
+          FlightSummary existing = current.details().summary();
+          boolean itineraryChanged =
+              !command.departureAtUtc().equals(existing.departureAtUtc())
+                  || !command.arrivalAtUtc().equals(existing.arrivalAtUtc());
+          boolean unchanged =
+              !itineraryChanged
+                  && command.aircraftId() == current.aircraftId()
+                  && command.seatCapacity() == existing.seatCapacity()
+                  && command.fareMinor() == existing.fareMinor()
+                  && command.fareCurrency().equals(existing.fareCurrency())
+                  && command.status() == current.details().status();
+          if (unchanged) {
+            throw validation(null, "Change at least one flight detail before saving.");
+          }
+          if (itineraryChanged) {
+            authorization.require(principal, Permission.MANAGE_SCHEDULES);
+          }
+
+          AircraftOption aircraft = resolveAircraft(admin, current, command.aircraftId());
+          if (command.seatCapacity() < current.bookedSeats()) {
+            throw validation(
+                "seatCapacity",
+                "Seat capacity cannot be less than currently booked seats ("
+                    + current.bookedSeats()
+                    + ").");
+          }
+          if (command.seatCapacity() > aircraft.capacity()) {
+            throw validation(
+                "seatCapacity",
+                "Seat capacity cannot exceed the selected aircraft capacity ("
+                    + aircraft.capacity()
+                    + ").");
+          }
+          if (!command.departureAtUtc().equals(existing.departureAtUtc())
+              && admin.existsOtherFlight(
+                  command.flightId(),
+                  current.airlineId(),
+                  existing.flightNumber(),
+                  command.departureAtUtc())) {
+            throw validation(
+                "departure",
+                "Another flight with this airline, flight number, and departure time already exists.");
+          }
+          return admin.updateFlight(
+              command, principal.accountId(), itineraryChanged, clock.instant());
+        });
+  }
+
+  private static AircraftOption resolveAircraft(
+      FlightAdminRepository admin, FlightEditData current, long requestedAircraftId) {
+    AircraftOption aircraft =
+        admin
+            .findAircraftById(requestedAircraftId)
+            .orElseThrow(
+                () -> validation("aircraft", "Selected aircraft is not active or missing."));
+    if (requestedAircraftId != current.aircraftId() && !aircraft.active()) {
+      throw validation("aircraft", "Selected aircraft is not active or missing.");
+    }
+    return aircraft;
   }
 
   private AuthenticatedPrincipal requireAdminPermission() {

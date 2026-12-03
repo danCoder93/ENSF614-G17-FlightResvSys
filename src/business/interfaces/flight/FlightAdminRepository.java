@@ -4,6 +4,8 @@ import business.domain.flight.AircraftOption;
 import business.domain.flight.AirlineOption;
 import business.domain.flight.FlightCreateCommand;
 import business.domain.flight.FlightDetails;
+import business.domain.flight.FlightEditData;
+import business.domain.flight.FlightUpdateCommand;
 import business.domain.flight.RouteOption;
 import java.time.Instant;
 import java.util.List;
@@ -24,7 +26,18 @@ public interface FlightAdminRepository {
 
   Optional<AircraftOption> findAircraftById(long aircraftId);
 
+  Optional<FlightEditData> findFlightForEdit(long flightId);
+
   boolean existsFlight(long airlineId, String flightNumber, Instant departureAtUtc);
 
+  boolean existsOtherFlight(
+      long excludeFlightId, long airlineId, String flightNumber, Instant departureAtUtc);
+
   FlightDetails createFlight(FlightCreateCommand command);
+
+  FlightDetails updateFlight(
+      FlightUpdateCommand command,
+      long actorAccountId,
+      boolean itineraryChanged,
+      Instant changedAtUtc);
 }

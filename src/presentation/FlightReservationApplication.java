@@ -96,7 +96,8 @@ public final class FlightReservationApplication {
     TransactionBoundary<FlightRepositoryScope> flightTransactions =
         new JpaTransactionBoundary<>(entityManagerFactory, JpaFlightRepositoryScope::new);
     var flights = new FlightSearchService(flightTransactions, session, authorization);
-    var flightAdmin = new FlightAdminService(flightTransactions, session, authorization);
+    var flightAdmin =
+        new FlightAdminService(flightTransactions, session, authorization, Clock.systemUTC());
     var reservations =
         new ReservationService(
             new JpaTransactionBoundary<>(entityManagerFactory, JpaReservationRepository::new),
