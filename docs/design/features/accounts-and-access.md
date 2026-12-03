@@ -18,7 +18,7 @@ Passwords use the existing `pbkdf2-sha256$iterations$salt$derivedKey` verifier f
 
 ## Roles and permissions
 
-Permissions are a fixed Java mapping. Non-booking role inheritance is unchanged. Package C explicitly restricts creating, cancelling and viewing own reservations to Customers and viewing or modifying customer reservations to Flight Agents. System Administrators have no booking-management operations. Payment permissions remain owned by Package D. Flight Agents and System Administrators retain their existing customer/profile and other non-booking permissions.
+The application's authorization policy defines a fixed Java mapping of roles to permissions. Customers can create, cancel, and view their own reservations. Flight Agents can view and modify customer reservations. System Administrators have no booking-management operations. Customer-profile and other non-booking permissions follow the role mapping, and payment operations use the permissions defined for the payment feature.
 
 Every protected application operation checks permission; hiding a tab or button is only a presentation convenience. Each feature must enforce the corresponding checks in its own operations: customer reservation creation/cancellation requires actual ownership, and staff reservation modification requires the explicit staff permission even when the staff member owns that reservation. A staff profile alone never grants authorization.
 
@@ -46,7 +46,7 @@ Registration validates and encodes outside the transaction, then atomically crea
 
 ## Reservation authorization decision
 
-Package C follows the updated instruction that only Flight Agents modify reservations, overriding the earlier inheritance rule for administrators. US-08 is crossed out in the supplied PRD. Customers create, cancel and view their own bookings; flight agents view and modify customer bookings. See [Booking and reservation management](./reservations.md) for the workflow and payment integration boundary.
+Reservation-management permissions are exclusive to the Customer and Flight Agent roles. Each reservation operation enforces the required role and, for customer operations, ownership at the application-service boundary. See [Booking and reservation management](./reservations.md) for the workflow and payment integration boundary.
 
 ---
 
