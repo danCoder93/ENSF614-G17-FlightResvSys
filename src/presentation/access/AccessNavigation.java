@@ -26,6 +26,7 @@ public final class AccessNavigation {
               Section.FLIGHTS,
               Section.SCHEDULES,
               Section.CUSTOMERS,
+              Section.MANAGE_FLIGHTS,
               Section.MANAGE_USERS);
     };
   }
@@ -39,6 +40,7 @@ public final class AccessNavigation {
     FLIGHTS,
     SCHEDULES,
     CUSTOMERS,
+    MANAGE_FLIGHTS,
     MANAGE_USERS,
     RESERVATIONS
   }

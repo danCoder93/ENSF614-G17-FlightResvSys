@@ -16,6 +16,7 @@ import business.domain.flight.FlightSearchCriteria;
 import business.domain.flight.FlightSortStrategy;
 import business.domain.flight.FlightSummary;
 import business.domain.flight.PriceSortStrategy;
+import business.interfaces.flight.FlightAdminRepository;
 import business.interfaces.flight.FlightQueryRepository;
 import business.interfaces.flight.FlightRepositoryScope;
 import business.interfaces.persistence.TransactionBoundary;
@@ -218,7 +219,18 @@ class FlightSearchServiceTest {
             return Optional.empty();
           }
         };
-    FlightRepositoryScope scope = () -> repository;
+    FlightRepositoryScope scope =
+        new FlightRepositoryScope() {
+          @Override
+          public FlightQueryRepository flights() {
+            return repository;
+          }
+
+          @Override
+          public FlightAdminRepository admin() {
+            return null;
+          }
+        };
     return new TransactionBoundary<>() {
       @Override
       public <T> T execute(TransactionWork<FlightRepositoryScope, T> work) {

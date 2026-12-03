@@ -31,6 +31,7 @@ class AccessNavigationTest {
             AccessNavigation.Section.FLIGHTS,
             AccessNavigation.Section.SCHEDULES,
             AccessNavigation.Section.CUSTOMERS,
+            AccessNavigation.Section.MANAGE_FLIGHTS,
             AccessNavigation.Section.MANAGE_USERS),
         AccessNavigation.sectionsFor(new AuthenticatedPrincipal(3, UserRole.SYSTEM_ADMINISTRATOR)));
     assertTrue(AccessNavigation.sectionsFor(null).isEmpty());
