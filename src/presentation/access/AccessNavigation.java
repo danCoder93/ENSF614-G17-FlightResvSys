@@ -12,8 +12,9 @@ public final class AccessNavigation {
       return List.of();
     }
     return switch (principal.role()) {
-      case CUSTOMER -> List.of(Section.MY_PROFILE, Section.FLIGHTS);
-      case FLIGHT_AGENT -> List.of(Section.MY_PROFILE, Section.FLIGHTS, Section.CUSTOMERS);
+      case CUSTOMER -> List.of(Section.MY_PROFILE, Section.FLIGHTS, Section.RESERVATIONS);
+      case FLIGHT_AGENT ->
+          List.of(Section.MY_PROFILE, Section.FLIGHTS, Section.CUSTOMERS, Section.RESERVATIONS);
       case SYSTEM_ADMINISTRATOR ->
           List.of(Section.MY_PROFILE, Section.FLIGHTS, Section.CUSTOMERS, Section.MANAGE_USERS);
     };
@@ -27,6 +28,7 @@ public final class AccessNavigation {
     MY_PROFILE,
     FLIGHTS,
     CUSTOMERS,
-    MANAGE_USERS
+    MANAGE_USERS,
+    RESERVATIONS
   }
 }

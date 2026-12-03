@@ -188,6 +188,21 @@ public class ReservationEntity extends VersionedEntity {
     currentRevisionNo = nextRevision;
   }
 
+  /** Changes the itinerary and price together, producing exactly one history revision. */
+  public void modifyBooking(
+      FlightEntity flight, Integer passengerCount, Long totalMinor, String currency) {
+    FlightEntity nextFlight = Objects.requireNonNull(flight, "flight");
+    Integer nextPassengerCount = requirePositive(passengerCount, "passengerCount");
+    Long nextTotalMinor = requireNonNegative(totalMinor, "totalMinor");
+    String nextCurrency = Objects.requireNonNull(currency, "currency");
+    Integer nextRevision = nextRevisionNo();
+    this.flight = nextFlight;
+    this.passengerCount = nextPassengerCount;
+    this.totalMinor = nextTotalMinor;
+    this.currency = nextCurrency;
+    this.currentRevisionNo = nextRevision;
+  }
+
   private void advanceRevision() {
     currentRevisionNo = nextRevisionNo();
   }

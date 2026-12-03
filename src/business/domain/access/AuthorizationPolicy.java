@@ -47,7 +47,16 @@ public final class AuthorizationPolicy {
           combine(CUSTOMER, STAFF, ADMIN));
 
   public boolean allows(UserRole role, Permission permission) {
-    return role != null && permission != null && PERMISSIONS.get(role).contains(permission);
+    if (role == null || permission == null) {
+      return false;
+    }
+    // Booking permissions are role-exclusive; other inherited Package A/B/D rules stay unchanged.
+    return switch (permission) {
+      case CREATE_OWN_RESERVATION, CANCEL_OWN_RESERVATION, VIEW_OWN_RESERVATIONS ->
+          role == UserRole.CUSTOMER;
+      case VIEW_CUSTOMER_RESERVATIONS, MODIFY_CUSTOMER_RESERVATION -> role == UserRole.FLIGHT_AGENT;
+      default -> PERMISSIONS.get(role).contains(permission);
+    };
   }
 
   public void require(AuthenticatedPrincipal principal, Permission permission) {

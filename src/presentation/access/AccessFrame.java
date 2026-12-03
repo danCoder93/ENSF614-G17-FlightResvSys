@@ -6,7 +6,13 @@ import business.application.access.RegistrationService;
 import business.application.access.RoleManagementService;
 import business.application.flight.FlightSearchService;
 import business.application.promotion.PromotionService;
+import business.application.reservation.ReservationService;
 import business.domain.access.AuthenticatedPrincipal;
+import business.domain.account.UserRole;
+import business.domain.flight.FlightSearchCriteria;
+import business.domain.flight.FlightSortStrategy;
+import business.domain.flight.FlightSummary;
+import business.domain.reservation.Reservation;
 import business.interfaces.access.CurrentSession;
 import java.awt.BorderLayout;
 import java.awt.CardLayout;
@@ -16,6 +22,7 @@ import java.awt.event.WindowFocusListener;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.Callable;
 import java.util.function.Consumer;
@@ -24,10 +31,14 @@ import java.util.logging.Logger;
 import javax.swing.JButton;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
+import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JTabbedPane;
+import javax.swing.JTextArea;
 import javax.swing.SwingUtilities;
 import presentation.flight.FlightsPanel;
+import presentation.reservation.BookingDialog;
+import presentation.reservation.ReservationsPanel;
 
 /** One shared Swing window for login, registration, and role-permitted Package A views. */
 public final class AccessFrame extends JFrame {
@@ -41,6 +52,7 @@ public final class AccessFrame extends JFrame {
   private final CustomerService customers;
   private final RoleManagementService roleManagement;
   private final FlightSearchService flights;
+  private final ReservationService reservations;
   private final CurrentSession session;
   private final PromotionDeliveryQueue promotionDeliveries;
   private final PromotionNotificationController promotionController;
@@ -60,6 +72,7 @@ public final class AccessFrame extends JFrame {
   private JTabbedPane tabs;
   private MyProfilePanel myProfilePanel;
   private FlightsPanel flightsPanel;
+  private ReservationsPanel reservationsPanel;
   private CustomersPanel customersPanel;
   private ManageUsersPanel manageUsersPanel;
   private boolean assistedRegistration;
@@ -73,6 +86,7 @@ public final class AccessFrame extends JFrame {
       CustomerService customers,
       RoleManagementService roleManagement,
       FlightSearchService flights,
+      ReservationService reservations,
       CurrentSession session,
       AccessTasks tasks,
       PromotionService promotions,
@@ -89,6 +103,7 @@ public final class AccessFrame extends JFrame {
     this.customers = Objects.requireNonNull(customers, "customers");
     this.roleManagement = Objects.requireNonNull(roleManagement, "roleManagement");
     this.flights = Objects.requireNonNull(flights, "flights");
+    this.reservations = Objects.requireNonNull(reservations, "reservations");
     this.session = Objects.requireNonNull(session, "session");
     this.tasks = Objects.requireNonNull(tasks, "tasks");
     this.promotionDeliveries = Objects.requireNonNull(promotionDeliveries, "promotionDeliveries");
@@ -256,6 +271,12 @@ public final class AccessFrame extends JFrame {
           flightsPanel = createFlightsPanel();
           tabs.addTab("Flights", flightsPanel);
         }
+        case RESERVATIONS -> {
+          reservationsPanel = createReservationsPanel(principal.role());
+          tabs.addTab(
+              principal.role() == UserRole.CUSTOMER ? "My Bookings" : "Reservations",
+              reservationsPanel);
+        }
         case CUSTOMERS -> {
           customersPanel = createCustomersPanel();
           tabs.addTab("Customers", customersPanel);
@@ -272,6 +293,9 @@ public final class AccessFrame extends JFrame {
         if (flightsPanel != null) {
           tabs.setSelectedComponent(flightsPanel);
         }
+      }
+      case RESERVATIONS -> {
+        if (reservationsPanel != null) tabs.setSelectedComponent(reservationsPanel);
       }
       case CUSTOMERS -> {
         if (customersPanel != null) {
@@ -296,6 +320,8 @@ public final class AccessFrame extends JFrame {
             loadMyProfile();
           } else if (tabs.getSelectedComponent() == flightsPanel) {
             loadFlights();
+          } else if (tabs.getSelectedComponent() == reservationsPanel) {
+            loadReservations();
           } else if (tabs.getSelectedComponent() == customersPanel) {
             loadCustomers();
           } else if (tabs.getSelectedComponent() == manageUsersPanel) {
@@ -320,6 +346,8 @@ public final class AccessFrame extends JFrame {
     }
     if (tabs.getSelectedComponent() == flightsPanel) {
       loadFlights();
+    } else if (tabs.getSelectedComponent() == reservationsPanel) {
+      loadReservations();
     } else if (tabs.getSelectedComponent() == customersPanel) {
       loadCustomers();
     } else if (tabs.getSelectedComponent() == manageUsersPanel) {
@@ -348,7 +376,100 @@ public final class AccessFrame extends JFrame {
   }
 
   private FlightsPanel createFlightsPanel() {
-    return new FlightsPanel(this::loadFlights);
+    return new FlightsPanel(
+        this::searchFlights,
+        this::loadFlightDetails,
+        session.requirePrincipal().role() == UserRole.CUSTOMER ? this::createBooking : null);
+  }
+
+  // Package C uses the same background task runner as all existing tabs.
+  private ReservationsPanel createReservationsPanel(UserRole role) {
+    return new ReservationsPanel(
+        role,
+        this::loadReservations,
+        booking ->
+            submit(
+                homeGeneration,
+                false,
+                () -> reservations.history(booking.id()),
+                history -> reservationsPanel.showHistory(booking, history),
+                this::reservationFailure),
+        booking ->
+            submit(
+                homeGeneration,
+                true,
+                () -> reservations.cancel(booking.id(), booking.revision()),
+                updated -> {
+                  reservationsPanel.setStatus("Booking cancelled.");
+                  SwingUtilities.invokeLater(this::loadReservations);
+                },
+                this::reservationFailure),
+        this::chooseModification);
+  }
+
+  private void createBooking(FlightSummary flight) {
+    long generation = homeGeneration;
+    BookingDialog.show(this, List.of(flight), null)
+        .ifPresent(
+            selection ->
+                submit(
+                    generation,
+                    true,
+                    () -> reservations.create(selection.flight(), selection.passengers()),
+                    booking -> {
+                      JTextArea receipt = new JTextArea(ReservationsPanel.confirmation(booking));
+                      receipt.setEditable(false);
+                      JOptionPane.showMessageDialog(
+                          this, receipt, "Booking created", JOptionPane.INFORMATION_MESSAGE);
+                      SwingUtilities.invokeLater(this::loadFlights);
+                    },
+                    failure -> flightsPanel.setStatus(AccessErrorMessages.forFailure(failure))));
+  }
+
+  private void chooseModification(Reservation booking) {
+    long generation = homeGeneration;
+    submit(
+        generation,
+        false,
+        reservations::replacementFlights,
+        options ->
+            SwingUtilities.invokeLater(
+                () -> {
+                  if (reservationsPanel == null || generation != session.generation()) return;
+                  BookingDialog.show(this, options, booking)
+                      .ifPresent(
+                          selection ->
+                              submit(
+                                  generation,
+                                  true,
+                                  () ->
+                                      reservations.modify(
+                                          booking.id(),
+                                          booking.revision(),
+                                          selection.flight(),
+                                          selection.passengers()),
+                                  updated -> {
+                                    reservationsPanel.setStatus("Booking updated.");
+                                    SwingUtilities.invokeLater(this::loadReservations);
+                                  },
+                                  this::reservationFailure));
+                }),
+        this::reservationFailure);
+  }
+
+  private void loadReservations() {
+    if (reservationsPanel == null) return;
+    submit(
+        homeGeneration,
+        false,
+        reservations::list,
+        reservationsPanel::showReservations,
+        this::reservationFailure);
+  }
+
+  private void reservationFailure(Throwable failure) {
+    if (reservationsPanel != null)
+      reservationsPanel.setStatus(AccessErrorMessages.forFailure(failure));
   }
 
   private CustomersPanel createCustomersPanel() {
@@ -405,11 +526,34 @@ public final class AccessFrame extends JFrame {
     if (flightsPanel == null) {
       return;
     }
+    searchFlights(flightsPanel.activeCriteria(), flightsPanel.selectedSortStrategy());
+  }
+
+  private void searchFlights(FlightSearchCriteria criteria, FlightSortStrategy sortStrategy) {
+    if (flightsPanel == null) {
+      return;
+    }
+    FlightSearchCriteria requested = Objects.requireNonNull(criteria, "criteria");
+    FlightSortStrategy strategy = Objects.requireNonNull(sortStrategy, "sortStrategy");
     submit(
         homeGeneration,
         false,
-        flights::listScheduledFlights,
-        flightsPanel::showFlights,
+        () -> flights.searchFlights(requested, strategy),
+        results -> flightsPanel.showFlights(results, !requested.isEmpty()),
+        failure -> flightsPanel.setStatus(AccessErrorMessages.forFailure(failure)));
+  }
+
+  private void loadFlightDetails(long flightId) {
+    if (flightsPanel == null) {
+      return;
+    }
+    submit(
+        homeGeneration,
+        false,
+        () -> flights.getFlightDetails(flightId),
+        details ->
+            details.ifPresentOrElse(
+                flightsPanel::showFlightDetails, flightsPanel::showFlightUnavailable),
         failure -> flightsPanel.setStatus(AccessErrorMessages.forFailure(failure)));
   }
 
@@ -517,6 +661,9 @@ public final class AccessFrame extends JFrame {
     if (flightsPanel != null) {
       flightsPanel.setBusy(busy);
     }
+    if (reservationsPanel != null) {
+      reservationsPanel.setBusy(busy);
+    }
     if (customersPanel != null) {
       customersPanel.setBusy(busy);
     }
@@ -546,6 +693,7 @@ public final class AccessFrame extends JFrame {
       tabs = null;
       myProfilePanel = null;
       flightsPanel = null;
+      reservationsPanel = null;
       customersPanel = null;
       manageUsersPanel = null;
     }
