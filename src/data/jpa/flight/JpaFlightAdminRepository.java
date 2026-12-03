@@ -1,14 +1,19 @@
 package data.jpa.flight;
 
+import business.domain.flight.AircraftCreateCommand;
 import business.domain.flight.AircraftOption;
+import business.domain.flight.AircraftUpdateCommand;
 import business.domain.flight.AirlineOption;
+import business.domain.flight.AirportOption;
 import business.domain.flight.FlightCreateCommand;
 import business.domain.flight.FlightDetails;
 import business.domain.flight.FlightEditData;
 import business.domain.flight.FlightScheduleStatus;
 import business.domain.flight.FlightSummary;
 import business.domain.flight.FlightUpdateCommand;
+import business.domain.flight.RouteCreateCommand;
 import business.domain.flight.RouteOption;
+import business.domain.flight.RouteUpdateCommand;
 import business.interfaces.flight.FlightAdminRepository;
 import data.jpa.entity.AircraftEntity;
 import data.jpa.entity.AirlineEntity;
@@ -23,10 +28,12 @@ import data.jpa.entity.ResourceStatus;
 import data.jpa.entity.RouteEntity;
 import data.jpa.entity.UserAccountEntity;
 import jakarta.persistence.EntityManager;
+import jakarta.persistence.TypedQuery;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -52,6 +59,22 @@ public final class JpaFlightAdminRepository implements FlightAdminRepository {
   }
 
   @Override
+  public List<AirportOption> findAllAirports() {
+    return entityManager
+        .createQuery(
+            "SELECT a FROM AirportEntity a ORDER BY a.airportCode ASC", AirportEntity.class)
+        .getResultList()
+        .stream()
+        .map(JpaFlightAdminRepository::toAirportOption)
+        .toList();
+  }
+
+  @Override
+  public boolean existsAirport(String airportCode) {
+    return airportCode != null && entityManager.find(AirportEntity.class, airportCode) != null;
+  }
+
+  @Override
   public List<RouteOption> findActiveRoutes() {
     return entityManager
         .createQuery(
@@ -69,6 +92,21 @@ public final class JpaFlightAdminRepository implements FlightAdminRepository {
   }
 
   @Override
+  public List<RouteOption> findAllRoutes() {
+    return entityManager
+        .createQuery(
+            "SELECT r FROM RouteEntity r "
+                + "JOIN FETCH r.originAirport o "
+                + "JOIN FETCH r.destinationAirport d "
+                + "ORDER BY o.airportCode ASC, d.airportCode ASC, r.routeId ASC",
+            RouteEntity.class)
+        .getResultList()
+        .stream()
+        .map(JpaFlightAdminRepository::toRouteOption)
+        .toList();
+  }
+
+  @Override
   public List<AircraftOption> findActiveAircraft() {
     return entityManager
         .createQuery(
@@ -77,6 +115,19 @@ public final class JpaFlightAdminRepository implements FlightAdminRepository {
                 + "ORDER BY a.model ASC, a.registrationCode ASC, a.aircraftId ASC",
             AircraftEntity.class)
         .setParameter("active", ResourceStatus.ACTIVE)
+        .getResultList()
+        .stream()
+        .map(JpaFlightAdminRepository::toAircraftOption)
+        .toList();
+  }
+
+  @Override
+  public List<AircraftOption> findAllAircraft() {
+    return entityManager
+        .createQuery(
+            "SELECT a FROM AircraftEntity a "
+                + "ORDER BY a.model ASC, a.registrationCode ASC, a.aircraftId ASC",
+            AircraftEntity.class)
         .getResultList()
         .stream()
         .map(JpaFlightAdminRepository::toAircraftOption)
@@ -277,6 +328,121 @@ public final class JpaFlightAdminRepository implements FlightAdminRepository {
       entityManager.remove(entity);
       entityManager.flush();
     }
+  }
+
+  @Override
+  public boolean existsRoute(String originCode, String destinationCode) {
+    Long count =
+        entityManager
+            .createQuery(
+                "SELECT COUNT(r) FROM RouteEntity r "
+                    + "WHERE r.originAirport.airportCode = :origin "
+                    + "AND r.destinationAirport.airportCode = :destination",
+                Long.class)
+            .setParameter("origin", originCode)
+            .setParameter("destination", destinationCode)
+            .getSingleResult();
+    return count != null && count > 0;
+  }
+
+  @Override
+  public boolean existsAircraftRegistration(String registrationCode, Long excludeAircraftId) {
+    if (registrationCode == null) {
+      return false;
+    }
+    String jpql =
+        excludeAircraftId == null
+            ? "SELECT COUNT(a) FROM AircraftEntity a WHERE UPPER(a.registrationCode) = :code"
+            : "SELECT COUNT(a) FROM AircraftEntity a "
+                + "WHERE UPPER(a.registrationCode) = :code AND a.aircraftId <> :excludeId";
+    TypedQuery<Long> query =
+        entityManager
+            .createQuery(jpql, Long.class)
+            .setParameter("code", registrationCode.toUpperCase(Locale.ROOT));
+    if (excludeAircraftId != null) {
+      query.setParameter("excludeId", excludeAircraftId);
+    }
+    Long count = query.getSingleResult();
+    return count != null && count > 0;
+  }
+
+  @Override
+  public int findMaxScheduledSeatCapacityForAircraft(long aircraftId) {
+    Integer maxCapacity =
+        entityManager
+            .createQuery(
+                "SELECT MAX(f.seatCapacity) FROM FlightEntity f "
+                    + "WHERE f.aircraft.aircraftId = :aircraftId AND f.flightStatus = :scheduled",
+                Integer.class)
+            .setParameter("aircraftId", aircraftId)
+            .setParameter("scheduled", FlightStatus.SCHEDULED)
+            .getSingleResult();
+    return maxCapacity == null ? 0 : maxCapacity;
+  }
+
+  @Override
+  public RouteOption createRoute(RouteCreateCommand command) {
+    Objects.requireNonNull(command, "command");
+    AirportEntity origin =
+        Objects.requireNonNull(
+            entityManager.find(AirportEntity.class, command.originCode()), "originAirport");
+    AirportEntity destination =
+        Objects.requireNonNull(
+            entityManager.find(AirportEntity.class, command.destinationCode()),
+            "destinationAirport");
+    RouteEntity entity = new RouteEntity(origin, destination);
+    entity.setDistanceMeters(command.distanceMeters());
+    entityManager.persist(entity);
+    entityManager.flush();
+    return toRouteOption(entity);
+  }
+
+  @Override
+  public RouteOption updateRoute(RouteUpdateCommand command) {
+    Objects.requireNonNull(command, "command");
+    RouteEntity entity =
+        entityManager
+            .createQuery(
+                "SELECT r FROM RouteEntity r "
+                    + "JOIN FETCH r.originAirport "
+                    + "JOIN FETCH r.destinationAirport "
+                    + "WHERE r.routeId = :routeId",
+                RouteEntity.class)
+            .setParameter("routeId", command.routeId())
+            .getSingleResult();
+    entity.setDistanceMeters(command.distanceMeters());
+    entity.setRouteStatus(command.active() ? ResourceStatus.ACTIVE : ResourceStatus.RETIRED);
+    entityManager.flush();
+    return toRouteOption(entity);
+  }
+
+  @Override
+  public AircraftOption createAircraft(AircraftCreateCommand command) {
+    Objects.requireNonNull(command, "command");
+    AircraftEntity entity = new AircraftEntity(command.model(), command.capacity());
+    entity.setRegistrationCode(command.registrationCode());
+    entityManager.persist(entity);
+    entityManager.flush();
+    return toAircraftOption(entity);
+  }
+
+  @Override
+  public AircraftOption updateAircraft(AircraftUpdateCommand command) {
+    Objects.requireNonNull(command, "command");
+    AircraftEntity entity =
+        Objects.requireNonNull(
+            entityManager.find(AircraftEntity.class, command.aircraftId()), "aircraft");
+    entity.setModel(command.model());
+    entity.setRegistrationCode(command.registrationCode());
+    entity.setCapacity(command.capacity());
+    entity.setAircraftStatus(command.active() ? ResourceStatus.ACTIVE : ResourceStatus.RETIRED);
+    entityManager.flush();
+    return toAircraftOption(entity);
+  }
+
+  private static AirportOption toAirportOption(AirportEntity entity) {
+    return new AirportOption(
+        entity.getAirportCode(), entity.getDisplayName(), ZoneId.of(entity.getTimeZoneId()));
   }
 
   private void appendItineraryRevisions(long flightId, long actorAccountId, Instant changedAtUtc) {

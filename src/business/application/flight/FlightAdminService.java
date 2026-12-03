@@ -4,8 +4,11 @@ import business.domain.access.AccessFailure;
 import business.domain.access.AuthenticatedPrincipal;
 import business.domain.access.AuthorizationPolicy;
 import business.domain.access.Permission;
+import business.domain.flight.AircraftCreateCommand;
 import business.domain.flight.AircraftOption;
+import business.domain.flight.AircraftUpdateCommand;
 import business.domain.flight.AirlineOption;
+import business.domain.flight.AirportOption;
 import business.domain.flight.FlightCreateCommand;
 import business.domain.flight.FlightDetails;
 import business.domain.flight.FlightEditData;
@@ -14,7 +17,9 @@ import business.domain.flight.FlightScheduleStatus;
 import business.domain.flight.FlightSearchCriteria;
 import business.domain.flight.FlightSummary;
 import business.domain.flight.FlightUpdateCommand;
+import business.domain.flight.RouteCreateCommand;
 import business.domain.flight.RouteOption;
+import business.domain.flight.RouteUpdateCommand;
 import business.interfaces.access.CurrentSession;
 import business.interfaces.flight.FlightAdminRepository;
 import business.interfaces.flight.FlightRepositoryScope;
@@ -226,6 +231,112 @@ public final class FlightAdminService {
           admin.deleteFlight(flightId);
           return details;
         });
+  }
+
+  public List<AirportOption> listAirports() {
+    requirePermission(Permission.MANAGE_ROUTES);
+    return List.copyOf(transactions.execute(scope -> scope.admin().findAllAirports()));
+  }
+
+  public List<RouteOption> listAllRoutes() {
+    requirePermission(Permission.MANAGE_ROUTES);
+    return List.copyOf(transactions.execute(scope -> scope.admin().findAllRoutes()));
+  }
+
+  public RouteOption createRoute(RouteCreateCommand command) {
+    requirePermission(Permission.MANAGE_ROUTES);
+    Objects.requireNonNull(command, "command");
+    return transactions.execute(
+        scope -> {
+          FlightAdminRepository admin = scope.admin();
+          if (!admin.existsAirport(command.originCode())) {
+            throw validation("origin", "Selected origin airport does not exist.");
+          }
+          if (!admin.existsAirport(command.destinationCode())) {
+            throw validation("destination", "Selected destination airport does not exist.");
+          }
+          if (admin.existsRoute(command.originCode(), command.destinationCode())) {
+            throw validation(
+                "route",
+                "A route from "
+                    + command.originCode()
+                    + " to "
+                    + command.destinationCode()
+                    + " already exists.");
+          }
+          return admin.createRoute(command);
+        });
+  }
+
+  public RouteOption updateRoute(RouteUpdateCommand command) {
+    requirePermission(Permission.MANAGE_ROUTES);
+    Objects.requireNonNull(command, "command");
+    return transactions.execute(
+        scope -> {
+          FlightAdminRepository admin = scope.admin();
+          admin
+              .findRouteById(command.routeId())
+              .orElseThrow(
+                  () -> validation("route", "Selected route no longer exists. Refresh the list."));
+          return admin.updateRoute(command);
+        });
+  }
+
+  public List<AircraftOption> listAllAircraft() {
+    requirePermission(Permission.MANAGE_AIRCRAFT);
+    return List.copyOf(transactions.execute(scope -> scope.admin().findAllAircraft()));
+  }
+
+  public AircraftOption createAircraft(AircraftCreateCommand command) {
+    requirePermission(Permission.MANAGE_AIRCRAFT);
+    Objects.requireNonNull(command, "command");
+    return transactions.execute(
+        scope -> {
+          FlightAdminRepository admin = scope.admin();
+          if (command.registrationCode() != null
+              && admin.existsAircraftRegistration(command.registrationCode(), null)) {
+            throw validation(
+                "registrationCode", "An aircraft with this registration code already exists.");
+          }
+          return admin.createAircraft(command);
+        });
+  }
+
+  public AircraftOption updateAircraft(AircraftUpdateCommand command) {
+    requirePermission(Permission.MANAGE_AIRCRAFT);
+    Objects.requireNonNull(command, "command");
+    return transactions.execute(
+        scope -> {
+          FlightAdminRepository admin = scope.admin();
+          admin
+              .findAircraftById(command.aircraftId())
+              .orElseThrow(
+                  () ->
+                      validation(
+                          "aircraft", "Selected aircraft no longer exists. Refresh the list."));
+          if (command.registrationCode() != null
+              && admin.existsAircraftRegistration(
+                  command.registrationCode(), command.aircraftId())) {
+            throw validation(
+                "registrationCode", "An aircraft with this registration code already exists.");
+          }
+          int maxScheduledCapacity =
+              admin.findMaxScheduledSeatCapacityForAircraft(command.aircraftId());
+          if (command.capacity() < maxScheduledCapacity) {
+            throw validation(
+                "capacity",
+                "Aircraft capacity cannot be lower than an existing scheduled flight's seat capacity ("
+                    + maxScheduledCapacity
+                    + ").");
+          }
+          return admin.updateAircraft(command);
+        });
+  }
+
+  private AuthenticatedPrincipal requirePermission(Permission permission) {
+    AuthenticatedPrincipal principal = session.requirePrincipal();
+    authorization.require(principal, permission);
+    return principal;
   }
 
   private static AircraftOption resolveAircraft(

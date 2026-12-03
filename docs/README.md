@@ -27,6 +27,8 @@ Use this index to move between project instructions, system design, feature beha
 | [Architecture overview](./design/architecture.md) | Layers, dependencies, and patterns used in the application |
 | [Data model and persistence design](./design/data-model.md) | Conceptual model, ERD, integrity rules, and requirement traceability |
 | [Accounts and access](./design/features/accounts-and-access.md) | Accounts, profiles, sessions, roles, permissions, and integration decisions |
+| [Flights, schedules, and administration](./design/features/flights.md) | Flight search, Strategy sorting, details, staff schedules, and admin flight/route/aircraft management |
+| [Booking and reservation management](./design/features/reservations.md) | Booking creation, modification, cancellation, seat availability, and revision history |
 | [Monthly promotions](./design/features/monthly-promotions.md) | Shared selection, customer delivery, receipt lifecycle, and checkout boundary |
 | [UML diagrams](./design/uml/README.md) | Location and conventions for consolidated editable diagrams and exports |
 

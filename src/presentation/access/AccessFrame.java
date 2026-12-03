@@ -10,11 +10,15 @@ import business.application.promotion.PromotionService;
 import business.application.reservation.ReservationService;
 import business.domain.access.AuthenticatedPrincipal;
 import business.domain.account.UserRole;
+import business.domain.flight.AircraftOption;
+import business.domain.flight.AircraftUpdateCommand;
 import business.domain.flight.FlightDetails;
 import business.domain.flight.FlightScheduleStatus;
 import business.domain.flight.FlightSearchCriteria;
 import business.domain.flight.FlightSortStrategy;
 import business.domain.flight.FlightSummary;
+import business.domain.flight.RouteOption;
+import business.domain.flight.RouteUpdateCommand;
 import business.domain.reservation.Reservation;
 import business.interfaces.access.CurrentSession;
 import java.awt.BorderLayout;
@@ -40,10 +44,15 @@ import javax.swing.JTabbedPane;
 import javax.swing.JTextArea;
 import javax.swing.SwingUtilities;
 import presentation.flight.AddFlightDialog;
+import presentation.flight.AircraftDialog;
 import presentation.flight.EditFlightDialog;
+import presentation.flight.FlightAdminPanel;
 import presentation.flight.FlightSchedulesPanel;
 import presentation.flight.FlightsPanel;
+import presentation.flight.ManageAircraftPanel;
 import presentation.flight.ManageFlightsPanel;
+import presentation.flight.ManageRoutesPanel;
+import presentation.flight.RouteDialog;
 import presentation.reservation.BookingDialog;
 import presentation.reservation.ReservationsPanel;
 
@@ -83,7 +92,10 @@ public final class AccessFrame extends JFrame {
   private FlightSchedulesPanel schedulesPanel;
   private ReservationsPanel reservationsPanel;
   private CustomersPanel customersPanel;
+  private FlightAdminPanel flightAdminPanel;
   private ManageFlightsPanel manageFlightsPanel;
+  private ManageRoutesPanel manageRoutesPanel;
+  private ManageAircraftPanel manageAircraftPanel;
   private ManageUsersPanel manageUsersPanel;
   private boolean assistedRegistration;
   private boolean shuttingDown;
@@ -298,8 +310,8 @@ public final class AccessFrame extends JFrame {
           tabs.addTab("Customers", customersPanel);
         }
         case MANAGE_FLIGHTS -> {
-          manageFlightsPanel = createManageFlightsPanel();
-          tabs.addTab("Manage Flights", manageFlightsPanel);
+          flightAdminPanel = createFlightAdminPanel();
+          tabs.addTab("Manage Flights", flightAdminPanel);
         }
         case MANAGE_USERS -> {
           manageUsersPanel = createManageUsersPanel();
@@ -328,8 +340,8 @@ public final class AccessFrame extends JFrame {
         }
       }
       case MANAGE_FLIGHTS -> {
-        if (manageFlightsPanel != null) {
-          tabs.setSelectedComponent(manageFlightsPanel);
+        if (flightAdminPanel != null) {
+          tabs.setSelectedComponent(flightAdminPanel);
         }
       }
       case MANAGE_USERS -> {
@@ -356,8 +368,8 @@ public final class AccessFrame extends JFrame {
             loadReservations();
           } else if (tabs.getSelectedComponent() == customersPanel) {
             loadCustomers();
-          } else if (tabs.getSelectedComponent() == manageFlightsPanel) {
-            loadAdminFlights();
+          } else if (tabs.getSelectedComponent() == flightAdminPanel) {
+            flightAdminPanel.loadSelectedTab();
           } else if (tabs.getSelectedComponent() == manageUsersPanel) {
             loadAccounts();
           }
@@ -386,8 +398,8 @@ public final class AccessFrame extends JFrame {
       loadReservations();
     } else if (tabs.getSelectedComponent() == customersPanel) {
       loadCustomers();
-    } else if (tabs.getSelectedComponent() == manageFlightsPanel) {
-      loadAdminFlights();
+    } else if (tabs.getSelectedComponent() == flightAdminPanel) {
+      flightAdminPanel.loadSelectedTab();
     } else if (tabs.getSelectedComponent() == manageUsersPanel) {
       loadAccounts();
     } else {
@@ -424,12 +436,32 @@ public final class AccessFrame extends JFrame {
     return new FlightSchedulesPanel(this::searchSchedules);
   }
 
-  private ManageFlightsPanel createManageFlightsPanel() {
-    return new ManageFlightsPanel(
+  private FlightAdminPanel createFlightAdminPanel() {
+    manageFlightsPanel =
+        new ManageFlightsPanel(
+            this::loadAdminFlights,
+            this::openAddFlightDialog,
+            this::openEditFlightDialog,
+            this::confirmRemoveFlight);
+    manageRoutesPanel =
+        new ManageRoutesPanel(
+            this::loadAdminRoutes,
+            this::openAddRouteDialog,
+            this::openEditRouteDialog,
+            this::toggleRouteStatus);
+    manageAircraftPanel =
+        new ManageAircraftPanel(
+            this::loadAdminAircraft,
+            this::openAddAircraftDialog,
+            this::openEditAircraftDialog,
+            this::toggleAircraftStatus);
+    return new FlightAdminPanel(
+        manageFlightsPanel,
+        manageRoutesPanel,
+        manageAircraftPanel,
         this::loadAdminFlights,
-        this::openAddFlightDialog,
-        this::openEditFlightDialog,
-        this::confirmRemoveFlight);
+        this::loadAdminRoutes,
+        this::loadAdminAircraft);
   }
 
   // Package C uses the same background task runner as all existing tabs.
@@ -752,6 +784,219 @@ public final class AccessFrame extends JFrame {
         failure -> manageFlightsPanel.setStatus(AccessErrorMessages.forFailure(failure)));
   }
 
+  private void loadAdminRoutes() {
+    if (manageRoutesPanel == null) {
+      return;
+    }
+    submit(
+        homeGeneration,
+        false,
+        flightAdmin::listAllRoutes,
+        manageRoutesPanel::showRoutes,
+        failure -> manageRoutesPanel.setStatus(AccessErrorMessages.forFailure(failure)));
+  }
+
+  private void openAddRouteDialog() {
+    if (manageRoutesPanel == null) {
+      return;
+    }
+    long generation = homeGeneration;
+    submit(
+        generation,
+        false,
+        flightAdmin::listAirports,
+        airports ->
+            SwingUtilities.invokeLater(
+                () -> {
+                  if (manageRoutesPanel == null || generation != session.generation()) {
+                    return;
+                  }
+                  if (airports.size() < 2) {
+                    manageRoutesPanel.setStatus(
+                        "At least two airports are required to add a route.");
+                    return;
+                  }
+                  RouteDialog.showCreate(this, airports)
+                      .ifPresent(
+                          command ->
+                              submit(
+                                  generation,
+                                  true,
+                                  () -> flightAdmin.createRoute(command),
+                                  created -> {
+                                    manageRoutesPanel.setStatus(
+                                        "Route "
+                                            + created.originCode()
+                                            + " -> "
+                                            + created.destinationCode()
+                                            + " created.");
+                                    SwingUtilities.invokeLater(this::loadAdminRoutes);
+                                  },
+                                  failure ->
+                                      manageRoutesPanel.setStatus(
+                                          AccessErrorMessages.forFailure(failure))));
+                }),
+        failure -> manageRoutesPanel.setStatus(AccessErrorMessages.forFailure(failure)));
+  }
+
+  private void openEditRouteDialog(RouteOption route) {
+    if (manageRoutesPanel == null) {
+      return;
+    }
+    long generation = homeGeneration;
+    RouteDialog.showEditDistance(this, route)
+        .ifPresent(
+            command ->
+                submit(
+                    generation,
+                    true,
+                    () -> flightAdmin.updateRoute(command),
+                    updated -> {
+                      manageRoutesPanel.setStatus(
+                          "Route "
+                              + updated.originCode()
+                              + " -> "
+                              + updated.destinationCode()
+                              + " updated.");
+                      SwingUtilities.invokeLater(this::loadAdminRoutes);
+                    },
+                    failure ->
+                        manageRoutesPanel.setStatus(AccessErrorMessages.forFailure(failure))));
+  }
+
+  private void toggleRouteStatus(RouteOption route) {
+    if (manageRoutesPanel == null) {
+      return;
+    }
+    boolean nextActive = !route.active();
+    if (!nextActive) {
+      int choice =
+          JOptionPane.showConfirmDialog(
+              this,
+              "Retire route "
+                  + route.originCode()
+                  + " -> "
+                  + route.destinationCode()
+                  + "?\nNew flights will not be able to use it until reactivated. Existing flights are unaffected.",
+              "Retire route",
+              JOptionPane.YES_NO_OPTION,
+              JOptionPane.WARNING_MESSAGE);
+      if (choice != JOptionPane.YES_OPTION) {
+        return;
+      }
+    }
+    submit(
+        homeGeneration,
+        true,
+        () ->
+            flightAdmin.updateRoute(
+                new RouteUpdateCommand(route.routeId(), route.distanceMeters(), nextActive)),
+        updated -> {
+          manageRoutesPanel.setStatus(
+              "Route "
+                  + updated.originCode()
+                  + " -> "
+                  + updated.destinationCode()
+                  + (updated.active() ? " reactivated." : " retired."));
+          SwingUtilities.invokeLater(this::loadAdminRoutes);
+        },
+        failure -> manageRoutesPanel.setStatus(AccessErrorMessages.forFailure(failure)));
+  }
+
+  private void loadAdminAircraft() {
+    if (manageAircraftPanel == null) {
+      return;
+    }
+    submit(
+        homeGeneration,
+        false,
+        flightAdmin::listAllAircraft,
+        manageAircraftPanel::showAircraft,
+        failure -> manageAircraftPanel.setStatus(AccessErrorMessages.forFailure(failure)));
+  }
+
+  private void openAddAircraftDialog() {
+    if (manageAircraftPanel == null) {
+      return;
+    }
+    long generation = homeGeneration;
+    AircraftDialog.showCreate(this)
+        .ifPresent(
+            command ->
+                submit(
+                    generation,
+                    true,
+                    () -> flightAdmin.createAircraft(command),
+                    created -> {
+                      manageAircraftPanel.setStatus("Aircraft " + created.model() + " added.");
+                      SwingUtilities.invokeLater(this::loadAdminAircraft);
+                    },
+                    failure ->
+                        manageAircraftPanel.setStatus(AccessErrorMessages.forFailure(failure))));
+  }
+
+  private void openEditAircraftDialog(AircraftOption aircraft) {
+    if (manageAircraftPanel == null) {
+      return;
+    }
+    long generation = homeGeneration;
+    AircraftDialog.showEdit(this, aircraft)
+        .ifPresent(
+            command ->
+                submit(
+                    generation,
+                    true,
+                    () -> flightAdmin.updateAircraft(command),
+                    updated -> {
+                      manageAircraftPanel.setStatus("Aircraft " + updated.model() + " updated.");
+                      SwingUtilities.invokeLater(this::loadAdminAircraft);
+                    },
+                    failure ->
+                        manageAircraftPanel.setStatus(AccessErrorMessages.forFailure(failure))));
+  }
+
+  private void toggleAircraftStatus(AircraftOption aircraft) {
+    if (manageAircraftPanel == null) {
+      return;
+    }
+    boolean nextActive = !aircraft.active();
+    if (!nextActive) {
+      String label =
+          aircraft.registrationCode() == null
+              ? aircraft.model()
+              : aircraft.model() + " (" + aircraft.registrationCode() + ")";
+      int choice =
+          JOptionPane.showConfirmDialog(
+              this,
+              "Retire aircraft "
+                  + label
+                  + "?\nNew flights will not be able to use it until reactivated. Existing flights are unaffected.",
+              "Retire aircraft",
+              JOptionPane.YES_NO_OPTION,
+              JOptionPane.WARNING_MESSAGE);
+      if (choice != JOptionPane.YES_OPTION) {
+        return;
+      }
+    }
+    submit(
+        homeGeneration,
+        true,
+        () ->
+            flightAdmin.updateAircraft(
+                new AircraftUpdateCommand(
+                    aircraft.aircraftId(),
+                    aircraft.model(),
+                    aircraft.registrationCode(),
+                    aircraft.capacity(),
+                    nextActive)),
+        updated -> {
+          manageAircraftPanel.setStatus(
+              "Aircraft " + updated.model() + (updated.active() ? " reactivated." : " retired."));
+          SwingUtilities.invokeLater(this::loadAdminAircraft);
+        },
+        failure -> manageAircraftPanel.setStatus(AccessErrorMessages.forFailure(failure)));
+  }
+
   private void loadCustomers() {
     if (customersPanel == null) {
       return;
@@ -865,8 +1110,8 @@ public final class AccessFrame extends JFrame {
     if (customersPanel != null) {
       customersPanel.setBusy(busy);
     }
-    if (manageFlightsPanel != null) {
-      manageFlightsPanel.setBusy(busy);
+    if (flightAdminPanel != null) {
+      flightAdminPanel.setBusy(busy);
     }
     if (manageUsersPanel != null) {
       manageUsersPanel.setBusy(busy);
@@ -897,7 +1142,10 @@ public final class AccessFrame extends JFrame {
       schedulesPanel = null;
       reservationsPanel = null;
       customersPanel = null;
+      flightAdminPanel = null;
       manageFlightsPanel = null;
+      manageRoutesPanel = null;
+      manageAircraftPanel = null;
       manageUsersPanel = null;
     }
   }

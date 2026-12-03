@@ -10,8 +10,11 @@ import business.domain.access.AccessFailure;
 import business.domain.access.AuthenticatedPrincipal;
 import business.domain.access.AuthorizationPolicy;
 import business.domain.account.UserRole;
+import business.domain.flight.AircraftCreateCommand;
 import business.domain.flight.AircraftOption;
+import business.domain.flight.AircraftUpdateCommand;
 import business.domain.flight.AirlineOption;
+import business.domain.flight.AirportOption;
 import business.domain.flight.FlightCreateCommand;
 import business.domain.flight.FlightDetails;
 import business.domain.flight.FlightEditData;
@@ -20,7 +23,9 @@ import business.domain.flight.FlightScheduleStatus;
 import business.domain.flight.FlightSearchCriteria;
 import business.domain.flight.FlightSummary;
 import business.domain.flight.FlightUpdateCommand;
+import business.domain.flight.RouteCreateCommand;
 import business.domain.flight.RouteOption;
+import business.domain.flight.RouteUpdateCommand;
 import business.interfaces.flight.FlightAdminRepository;
 import business.interfaces.flight.FlightQueryRepository;
 import business.interfaces.flight.FlightRepositoryScope;
@@ -58,6 +63,8 @@ class FlightAdminServiceTest {
     assertForbidden(() -> loggedOut.service.createFlight(create));
     assertForbidden(() -> loggedOut.service.updateFlight(update));
     assertForbidden(() -> loggedOut.service.removeOutdatedFlight(1));
+    assertForbidden(loggedOut.service::listAllRoutes);
+    assertForbidden(loggedOut.service::listAllAircraft);
 
     for (UserRole role : List.of(UserRole.CUSTOMER, UserRole.FLIGHT_AGENT)) {
       Fixture fixture = new Fixture();
@@ -68,6 +75,8 @@ class FlightAdminServiceTest {
       assertForbidden(() -> fixture.service.createFlight(create));
       assertForbidden(() -> fixture.service.updateFlight(update));
       assertForbidden(() -> fixture.service.removeOutdatedFlight(1));
+      assertForbidden(fixture.service::listAllRoutes);
+      assertForbidden(fixture.service::listAllAircraft);
     }
   }
 
@@ -402,6 +411,67 @@ class FlightAdminServiceTest {
             @Override
             public void deleteFlight(long flightId) {
               created.removeIf(item -> item.summary().flightId() == flightId);
+            }
+
+            @Override
+            public List<AirportOption> findAllAirports() {
+              return List.of(
+                  new AirportOption("YVR", "Vancouver", ZoneId.of("America/Vancouver")),
+                  new AirportOption("YYZ", "Toronto", ZoneId.of("America/Toronto")));
+            }
+
+            @Override
+            public boolean existsAirport(String airportCode) {
+              return "YVR".equals(airportCode) || "YYZ".equals(airportCode);
+            }
+
+            @Override
+            public List<RouteOption> findAllRoutes() {
+              return List.of(route());
+            }
+
+            @Override
+            public List<AircraftOption> findAllAircraft() {
+              return List.of(aircraft());
+            }
+
+            @Override
+            public boolean existsRoute(String originCode, String destinationCode) {
+              return "YVR".equals(originCode) && "YYZ".equals(destinationCode);
+            }
+
+            @Override
+            public boolean existsAircraftRegistration(
+                String registrationCode, Long excludeAircraftId) {
+              return "DEMO-YVR-YYZ".equals(registrationCode)
+                  && (excludeAircraftId == null || excludeAircraftId != 3L);
+            }
+
+            @Override
+            public int findMaxScheduledSeatCapacityForAircraft(long aircraftId) {
+              return 0;
+            }
+
+            @Override
+            public RouteOption createRoute(RouteCreateCommand command) {
+              return route();
+            }
+
+            @Override
+            public RouteOption updateRoute(RouteUpdateCommand command) {
+              routeActive = command.active();
+              return route();
+            }
+
+            @Override
+            public AircraftOption createAircraft(AircraftCreateCommand command) {
+              return aircraft();
+            }
+
+            @Override
+            public AircraftOption updateAircraft(AircraftUpdateCommand command) {
+              aircraftActive = command.active();
+              return aircraft();
             }
 
             @Override
