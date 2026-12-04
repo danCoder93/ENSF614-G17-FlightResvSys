@@ -7,6 +7,8 @@ import business.application.access.RoleManagementService;
 import business.application.access.SessionManager;
 import business.application.flight.FlightAdminService;
 import business.application.flight.FlightSearchService;
+import business.application.payment.PaymentService;
+import business.application.payment.SimulatedPaymentGateway;
 import business.application.promotion.PromotionService;
 import business.application.reservation.ReservationService;
 import business.domain.access.AuthorizationPolicy;
@@ -19,6 +21,7 @@ import data.jpa.JpaBootstrap;
 import data.jpa.JpaTransactionBoundary;
 import data.jpa.access.JpaAccessRepositoryScope;
 import data.jpa.flight.JpaFlightRepositoryScope;
+import data.jpa.payment.JpaPaymentRepository;
 import data.jpa.promotion.JpaPromotionRepositoryScope;
 import data.jpa.reservation.JpaReservationRepository;
 import data.security.Pbkdf2PasswordService;
@@ -104,6 +107,13 @@ public final class FlightReservationApplication {
             session,
             authorization,
             Clock.systemUTC());
+    var payments =
+        new PaymentService(
+            new JpaTransactionBoundary<>(entityManagerFactory, JpaPaymentRepository::new),
+            new SimulatedPaymentGateway(),
+            session,
+            authorization,
+            Clock.systemUTC());
     Clock promotionClock = Clock.systemDefaultZone();
     TransactionBoundary<PromotionRepositoryScope> promotionTransactions =
         new JpaTransactionBoundary<>(
@@ -150,6 +160,7 @@ public final class FlightReservationApplication {
         flights,
         flightAdmin,
         reservations,
+        payments,
         session,
         tasks,
         promotions,
@@ -170,6 +181,7 @@ public final class FlightReservationApplication {
             runtime.flights(),
             runtime.flightAdmin(),
             runtime.reservations(),
+            runtime.payments(),
             runtime.session(),
             runtime.tasks(),
             runtime.promotions(),
@@ -188,6 +200,7 @@ public final class FlightReservationApplication {
       FlightSearchService flights,
       FlightAdminService flightAdmin,
       ReservationService reservations,
+      PaymentService payments,
       SessionManager session,
       AccessTasks tasks,
       PromotionService promotions,

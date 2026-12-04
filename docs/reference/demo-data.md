@@ -107,6 +107,18 @@ The encoded `password_verifier` values use `pbkdf2-sha256$iterations$salt$derive
 
 V2 does not seed promotion content, monthly promotion selections, or display receipts.
 
+## Simulated payment test cards
+
+Sign in as Sam Rivera and choose **Pay now** on the pending booking in **My Bookings**, or create a new booking for an upcoming flight if the seeded flight has departed. Use any demo cardholder name, an unexpired date in `MM/YY` format (for example, `12/30`), and security code `123`.
+
+| Test card | Result |
+| --- | --- |
+| `4242 4242 4242 4242` | Approved |
+| `4000 0000 0000 0002` | Declined |
+| `4000 0000 0000 9995` | Declined: insufficient funds |
+
+Try a decline before approval if you want to see both outcomes on the same booking. Both appear in **View history**. See the [payment workflow](../design/features/reservations.md#payment) for eligibility and retry rules.
+
 ## Schema notes
 
 V1 did not give aircraft a stable natural key. V2 adds nullable, unique aircraft.registration_code; existing aircraft rows remain valid with NULL. Synthetic aircraft registrations use the DEMO- prefix and provide stable references for the paired example flights. New application-created aircraft may continue to omit this optional field unless their feature has a genuine registration value.

@@ -18,7 +18,7 @@ Passwords use the existing `pbkdf2-sha256$iterations$salt$derivedKey` verifier f
 
 ## Roles and permissions
 
-The application's authorization policy defines a fixed Java mapping of roles to permissions. Customers can create, cancel, and view their own reservations. Flight Agents can view and modify customer reservations. System Administrators have no booking-management operations. Customer-profile and other non-booking permissions follow the role mapping, and payment operations use the permissions defined for the payment feature.
+The application's authorization policy defines a fixed Java mapping of roles to permissions. Customers can create, cancel, and view their own reservations. Flight Agents can view and modify customer reservations. System Administrators have no booking-management operations. Customer-profile and other non-booking permissions follow the role mapping, and only customers can pay for their own reservations (the payment service enforces the role and ownership).
 
 Every protected application operation checks permission; hiding a tab or button is only a presentation convenience. Each feature must enforce the corresponding checks in its own operations: customer reservation creation/cancellation requires actual ownership, and staff reservation modification requires the explicit staff permission even when the staff member owns that reservation. A staff profile alone never grants authorization.
 

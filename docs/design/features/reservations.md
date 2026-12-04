@@ -1,6 +1,6 @@
 # Booking and reservation management
 
-This feature design explains booking creation, modification, cancellation, seat availability, and reservation history. See [accounts and access](./accounts-and-access.md) for authentication and shared authorization rules, and the [data model](../data-model.md#logical-model) for entity relationships.
+This feature design explains booking creation, modification, cancellation, simulated payment, seat availability, and reservation history. See [accounts and access](./accounts-and-access.md) for authentication and shared authorization rules, and the [data model](../data-model.md#logical-model) for entity relationships.
 
 ## Start the application and sign in
 
@@ -15,7 +15,7 @@ Reservation operations follow the [roles and permissions defined in Accounts and
 1. In **Flights**, search for an upcoming flight and select it to load its details and seat availability. **Book selected flight** becomes available after the selected flight's details show a scheduled flight with seats available and no background operation is running.
 2. Choose a passenger count, review the fare per passenger and total, and select **Create booking**. The service rechecks the stored fare, itinerary, departure time, and available seats before saving.
 3. The application shows a booking reference and `PENDING_PAYMENT` status. The reference stays with the booking through later changes.
-4. Open **My Bookings** to view reservations and use **View history** to inspect their saved revisions, including cancelled bookings.
+4. Open **My Bookings** to view reservations. Select a pending booking and choose **Pay now** to pay (see [Payment](#payment)). Use **View history** to inspect saved revisions and payment attempts, including for cancelled bookings.
 
 Searching or refreshing clears the flight selection and requires another detail check before booking. After creation, the flight list refreshes with the current filters and sort order.
 
@@ -31,34 +31,27 @@ Cancelled bookings and bookings whose departure time has passed cannot be modifi
 
 Bookings reserve a passenger count against flight capacity. The application does not assign numbered seats or provide a seat map. Pending and confirmed bookings hold seats; cancelled bookings do not. Moving a booking releases seats on the original flight and consumes seats on the replacement. A change on the same flight includes the booking's existing seats when calculating available capacity.
 
-The `reservation` table holds current booking state. The `reservation_revision` table stores an immutable snapshot after each creation, modification, and cancellation, including the itinerary, passenger count, total, currency, and status. The booking and its revision are saved in one transaction, so both succeed or both roll back. Historical itineraries are read from these snapshots.
+The `reservation` table holds current booking state. The `reservation_revision` table stores an immutable snapshot when a booking is created, modified, confirmed, or cancelled, including the itinerary, passenger count, total, currency, and status. The booking and its revision are saved in one transaction. Historical itineraries are read from these snapshots.
 
 JPA optimistic versions detect conflicting row updates, alongside the displayed revision check. The desktop application's shared worker serializes submitted reservation operations; database conflicts are reported through the common persistence error handling. See the [persistence development guide](../../contributing/persistence.md) for transaction and migration conventions.
 
-## Payment behavior and current limitations
+## Payment
 
-New bookings remain `PENDING_PAYMENT`. The application has payment storage but no payment service or payment screen. A booking receipt confirms the reservation; it does not confirm payment. Cancellation does not issue a refund.
+Only the customer who owns an upcoming, pending booking can pay it. In **My Bookings**, select the booking, choose **Pay now**, and enter the [demo card details](../../reference/demo-data.md#simulated-payment-test-cards). The application uses the booking's current total and currency. Payment is simulated: no money moves, no network is used, and card details are not stored.
 
-Pending bookings can change to another eligible flight or passenger count, including a different fare or currency. Confirmed bookings can change only when the total and currency stay the same. Payment adjustments are not supported, and the schema permits only one successful payment per reservation. Monetary amounts use integer minor units with a currency code.
+An approval confirms the booking and adds a confirmation revision. A decline is recorded as a failed attempt; the booking stays pending and the customer can retry. Customers and flight agents can see payment attempts for bookings they can access under **View history**.
 
-A future payment operation must validate ownership, current revision, total, currency, and cancellation state. Successful payment must confirm the booking and append a matching history revision in the same transaction. A pending payment attempt for an older revision must not confirm a changed booking.
+The application records a pending attempt against the current booking revision. The flight must still be scheduled both when the attempt starts and when the application confirms it. If the booking changes or the flight is no longer scheduled during payment, an approval is recorded as a failed attempt instead of confirming the booking. A successful payment, booking confirmation, and history revision commit together. Retrying closes any earlier pending attempt.
 
-Coupon redemption is not implemented. See [monthly promotions](./monthly-promotions.md#promotional-content-and-future-discounts) for promotional content and the boundary with future discounts.
+Pending bookings can change fare or currency before payment. Confirmed bookings can change only if the total and currency stay the same. Payment adjustments and refunds are not supported. See [monthly promotions](./monthly-promotions.md#promotional-content-and-future-discounts) for the limits on coupon redemption.
 
 ## Implementation references
 
-| Layer | Component | Responsibility |
-| --- | --- | --- |
-| Presentation | [BookingDialog](../../../src/presentation/reservation/BookingDialog.java) and [ReservationsPanel](../../../src/presentation/reservation/ReservationsPanel.java) | Collect booking choices and display reservations and history. |
-| Application | [ReservationService](../../../src/business/application/reservation/ReservationService.java) | Enforce authorization, booking rules, current quotes, and capacity. |
-| Domain | [Reservation](../../../src/business/domain/reservation/Reservation.java) and [ReservationRevision](../../../src/business/domain/reservation/ReservationRevision.java) | Represent current bookings and historical snapshots without persistence dependencies. |
-| Business interface | [ReservationRepository](../../../src/business/interfaces/reservation/ReservationRepository.java) | Define reservation queries and writes within a transaction. |
-| Data | [JpaReservationRepository](../../../src/data/jpa/reservation/JpaReservationRepository.java) | Persist bookings and revisions and map them to domain views. |
-| Persistence entity | [ReservationEntity](../../../src/data/jpa/entity/ReservationEntity.java) | Update flight, passenger count, and price together in one modification revision. |
+[ReservationService](../../../src/business/application/reservation/ReservationService.java) coordinates booking changes and capacity checks. [JpaReservationRepository](../../../src/data/jpa/reservation/JpaReservationRepository.java) persists bookings and revisions.
 
-[AccessFrame](../../../src/presentation/access/AccessFrame.java) connects the views to the services through [AccessTasks](../../../src/presentation/access/AccessTasks.java). Database work runs in the background; Swing updates run on the event-dispatch thread. Session-generation checks suppress results from an ended session.
+[PaymentService](../../../src/business/application/payment/PaymentService.java) checks eligibility and calls the simulated gateway outside the database transaction. [JpaPaymentRepository](../../../src/data/jpa/payment/JpaPaymentRepository.java) records attempts and saves confirmation and history together.
 
-[ReservationFlowTest](../../../tests/data/jpa/reservation/ReservationFlowTest.java) covers booking changes, capacity, authorization, revision history, and persistence across database reopening. [ReservationsPanelTest](../../../tests/presentation/reservation/ReservationsPanelTest.java) and [FlightsPanelTest](../../../tests/presentation/flight/FlightsPanelTest.java) cover role-specific actions and booking-button eligibility.
+See [ReservationFlowTest](../../../tests/data/jpa/reservation/ReservationFlowTest.java) and [PaymentFlowTest](../../../tests/data/jpa/payment/PaymentFlowTest.java) for representative end-to-end coverage.
 
 ---
 
