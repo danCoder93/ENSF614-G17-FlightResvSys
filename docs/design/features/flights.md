@@ -1,10 +1,10 @@
-# Flight search, viewing, schedules, and administration
+# Flight search, schedules, and administration
 
-This feature design documents Package B: flight search and sorting, flight details and live seat-availability checks, staff flight schedules, and administrator management of flights, routes, and aircraft. See [accounts and access](./accounts-and-access.md) for authentication and shared authorization rules, [booking and reservation management](./reservations.md) for reservation workflows, and the [data model](../data-model.md#logical-model) for entity relationships.
+The application lets signed-in users find scheduled flights and check seat availability. Staff can view the full timetable, and system administrators can manage flights, routes, and aircraft.
 
 ## Roles and permissions
 
-All flight operations enforce role-based access in the business layer via [AuthorizationPolicy](../../../src/business/domain/access/AuthorizationPolicy.java) and [CurrentSession](../../../src/business/interfaces/access/CurrentSession.java):
+The business layer enforces these permissions using the current session and the shared [authorization policy](./accounts-and-access.md#roles-and-permissions).
 
 | Capability | Permission | Allowed roles |
 | --- | --- | --- |
@@ -16,51 +16,35 @@ All flight operations enforce role-based access in the business layer via [Autho
 | View, add, update, and retire/reactivate routes | `MANAGE_ROUTES` | System Administrator |
 | View, add, update, and retire/reactivate aircraft | `MANAGE_AIRCRAFT` | System Administrator |
 
-## Flight search, sorting, and details (FR 3.1 / UC-02)
+## Finding and viewing flights
 
-1. In **Flights**, users can filter scheduled flights by optional **Origin**, **Destination**, **Departure date** (`YYYY-MM-DD`), and **Airline**.
-   - Origin, destination, and airline inputs match exact IATA codes (`YVR`, `HAN`, `AC`) without substring collisions against other names, or fall back to case-insensitive airport/airline name search (`Vancouver`, `Air Canada`) with SQL wildcard escaping.
-   - Departure date matching uses each flight's **origin airport local time zone** (`ZoneId`), pre-narrowed by a UTC window in JPQL.
-2. Users sort results via the **Sort by** dropdown (**Departure time** or **Price**), implemented with the **Strategy pattern**:
-   - `FlightSortStrategy` (Strategy interface)
-   - `DepartureTimeSortStrategy` and `PriceSortStrategy` (Concrete Strategies; `PriceSortStrategy` normalizes minor units by currency fraction digits)
-   - `FlightSearchService` (Strategy Context)
-3. Selecting a flight loads full details (`FlightDetails`): aircraft model and optional registration, route distance, flight duration, local departure/arrival times, fare, flight status, and live seat availability (`seatCapacity - bookedSeats` from non-cancelled reservations).
-   - Bookable flights (`SCHEDULED` with `availableSeats > 0`) display a confirmation banner and enable Package C's **Book selected flight** button for customers.
-   - Full flights (`0` seats left) display a warning banner and prompt the user to choose another flight.
+In **Flights**, filter scheduled flights by origin, destination, departure date (`YYYY-MM-DD`), or airline. An exact airport or airline code (such as `YVR` or `AC`) takes precedence over a case-insensitive partial name match. The departure date is interpreted in the origin airport's local time zone.
 
-## Flight schedules timetable (FR-3.1-04)
+Use **Sort by** to order results by **Departure time** or **Price**. Price sorting compares fare amounts as displayed, without converting between currencies.
 
-In **Schedules** (Flight Agent and System Administrator only), staff view flights across **all** statuses (`Scheduled`, `Cancelled`, `Departed`, `Completed`) with Origin, Destination, Date, Airline, and Status filters, showing local departure/arrival times, aircraft, status, and `Booked / Capacity` counts.
+Selecting a flight loads its itinerary, aircraft, distance, duration, fare, status, and current seat availability. Full flights are flagged. A scheduled flight with seats can enable **Book selected flight** for a customer, but that UI check is not a booking guarantee: the [reservation workflow](./reservations.md#booking-workflow) rechecks departure time, fare, itinerary, and capacity before saving.
 
-## Administrator flight, route, and aircraft management (FR 3.4 & §2.1)
+## Viewing the staff timetable
 
-In **Manage Flights** (System Administrator only), management is organized into three sub-tabs hosted by [FlightAdminPanel](../../../src/presentation/flight/FlightAdminPanel.java):
+**Schedules** shows flights across all statuses. It shares the search filters and adds a status filter. The timetable shows local departure and arrival times, aircraft, status, and booked seats versus capacity.
 
-- **Flights (`ManageFlightsPanel`):**
-  - **Add flight (`AddFlightDialog`):** Selects an active airline, active route, and active aircraft; converts local origin/destination timestamps (`YYYY-MM-DD HH:MM`) to UTC; converts decimal fares to integer minor units; enforces `1 <= seatCapacity <= aircraft.capacity()` and uniqueness of `(airline, flightNumber, departureAtUtc)`.
-  - **Edit / Reschedule (`EditFlightDialog`):** Updates aircraft, status, fare/currency, seat capacity (`bookedSeats <= seatCapacity <= aircraft.capacity()`), or departure/arrival times with optimistic `expectedVersion` checks.
-    - **Package C integration:** When a flight's departure or arrival time changes, `JpaFlightAdminRepository` calls `reservation.recordFlightItineraryChange()` and persists a new `ReservationRevisionEntity` (`MODIFIED`) snapshot for every active reservation on that flight in the **same transaction**, keeping **My Bookings**, **Reservations**, and **View history** synchronized.
-  - **Remove outdated flight:** Deletes flights that are past departure or non-scheduled (`CANCELLED`, `DEPARTED`, `COMPLETED`) only when neither `reservation` nor `reservation_revision` references the flight. Flights with booking history are protected with a clear explanation rather than hitting SQLite's restrictive foreign keys.
-- **Routes (`ManageRoutesPanel`, `RouteDialog`):** View all routes, add a directional route between two distinct seeded airports with optional distance (km), edit distance, and retire or reactivate routes. Retired routes cannot be used for new flights while existing flights remain intact.
-- **Aircraft (`ManageAircraftPanel`, `AircraftDialog`):** View all aircraft, add aircraft (model, optional unique registration code, capacity), edit details (preventing capacity reduction below any existing scheduled flight's seat capacity), and retire or reactivate aircraft.
+## Managing flights, routes, and aircraft
 
-## Layer and pattern mapping
+**Manage Flights** has three tabs:
 
-| Layer | Key types | Responsibility |
-| --- | --- | --- |
-| Presentation | [FlightsPanel](../../../src/presentation/flight/FlightsPanel.java), [FlightSchedulesPanel](../../../src/presentation/flight/FlightSchedulesPanel.java), [FlightAdminPanel](../../../src/presentation/flight/FlightAdminPanel.java), [ManageFlightsPanel](../../../src/presentation/flight/ManageFlightsPanel.java), [ManageRoutesPanel](../../../src/presentation/flight/ManageRoutesPanel.java), [ManageAircraftPanel](../../../src/presentation/flight/ManageAircraftPanel.java), dialogs | Swing screens, local-time/currency formatting, inline validation, EDT updates via `AccessTasks` |
-| Business (application) | [FlightSearchService](../../../src/business/application/flight/FlightSearchService.java), [FlightAdminService](../../../src/business/application/flight/FlightAdminService.java) | Use-case coordination, permission checks, Strategy Context, transaction boundaries |
-| Business (domain) | `FlightSummary`, `FlightDetails`, `FlightSearchCriteria`, `FlightSortStrategy` (`DepartureTimeSortStrategy`, `PriceSortStrategy`), `FlightCreateCommand`, `FlightUpdateCommand`, route/aircraft options and commands | Pure domain records, sorting strategies, and validation rules |
-| Business (interfaces) | [FlightQueryRepository](../../../src/business/interfaces/flight/FlightQueryRepository.java), [FlightAdminRepository](../../../src/business/interfaces/flight/FlightAdminRepository.java), [FlightRepositoryScope](../../../src/business/interfaces/flight/FlightRepositoryScope.java) | Adapter Target interfaces for read/write persistence |
-| Data (adapters) | [JpaFlightQueryRepository](../../../src/data/jpa/flight/JpaFlightQueryRepository.java), [JpaFlightAdminRepository](../../../src/data/jpa/flight/JpaFlightAdminRepository.java), [JpaFlightRepositoryScope](../../../src/data/jpa/flight/JpaFlightRepositoryScope.java) | JPA Adapters mapping entities to domain models and appending reservation snapshots on reschedule |
+- **Flights:** New flights require an active airline, route, and aircraft. A flight is unique by airline, flight number, and UTC departure time. The form stores departure and arrival times in UTC after interpreting each in its airport's time zone. Admins can edit aircraft, status, fare, seat capacity, and schedule; optimistic version checks reject stale edits. Seat capacity must be positive, fit the aircraft, and cover seats already booked. Flights past departure or no longer scheduled can be deleted only if neither a reservation nor a historical revision references them.
+- **Routes:** Add directional routes between distinct airports, edit the optional distance, and retire or reactivate routes. Retiring a route prevents new flights from using it without removing existing flights.
+- **Aircraft:** Add or edit model, optional unique registration, and capacity; retire or reactivate aircraft. Capacity cannot drop below the seat capacity of any scheduled flight assigned to that aircraft.
 
-## Tests
+When a flight's departure or arrival time changes, the application saves a `MODIFIED` revision for every active reservation on that flight in the same transaction as the schedule update. This keeps the new itinerary and its history consistent.
 
-- Domain unit tests: `FlightSummaryTest`, `FlightDetailsTest`, `FlightSearchCriteriaTest`, `FlightSortStrategyTest`, `FlightCreateCommandTest`, `FlightUpdateCommandTest`.
-- Service unit tests: `FlightSearchServiceTest`, `FlightAdminServiceTest`.
-- SQLite/JPA integration & end-to-end flow tests: `JpaFlightQueryRepositoryTest`, `JpaFlightAdminRepositoryTest`, and [FlightAdminFlowTest](../../../tests/data/jpa/flight/FlightAdminFlowTest.java).
-- Swing UI tests: `FlightsPanelTest`, `FlightSchedulesPanelTest`, `ManageFlightsPanelTest`, and `FlightAdminSubPanelsTest`.
+## Implementation references
+
+[FlightSearchService](../../../src/business/application/flight/FlightSearchService.java) uses the Strategy pattern to delegate sorting to the selected [FlightSortStrategy](../../../src/business/domain/flight/FlightSortStrategy.java). [JpaFlightQueryRepository](../../../src/data/jpa/flight/JpaFlightQueryRepository.java) handles search, timetables, and seat counts.
+
+[FlightAdminService](../../../src/business/application/flight/FlightAdminService.java) coordinates permission checks and writes. [JpaFlightAdminRepository](../../../src/data/jpa/flight/JpaFlightAdminRepository.java) persists admin changes and reschedule revisions.
+
+For representative coverage, see [JpaFlightQueryRepositoryTest](../../../tests/data/jpa/flight/JpaFlightQueryRepositoryTest.java) and [FlightAdminFlowTest](../../../tests/data/jpa/flight/FlightAdminFlowTest.java).
 
 ---
 
