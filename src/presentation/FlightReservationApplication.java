@@ -5,6 +5,7 @@ import business.application.access.CustomerService;
 import business.application.access.RegistrationService;
 import business.application.access.RoleManagementService;
 import business.application.access.SessionManager;
+import business.application.flight.FlightAdminService;
 import business.application.flight.FlightSearchService;
 import business.application.payment.PaymentService;
 import business.application.payment.SimulatedPaymentGateway;
@@ -98,6 +99,8 @@ public final class FlightReservationApplication {
     TransactionBoundary<FlightRepositoryScope> flightTransactions =
         new JpaTransactionBoundary<>(entityManagerFactory, JpaFlightRepositoryScope::new);
     var flights = new FlightSearchService(flightTransactions, session, authorization);
+    var flightAdmin =
+        new FlightAdminService(flightTransactions, session, authorization, Clock.systemUTC());
     var reservations =
         new ReservationService(
             new JpaTransactionBoundary<>(entityManagerFactory, JpaReservationRepository::new),
@@ -155,6 +158,7 @@ public final class FlightReservationApplication {
         customers,
         roleManagement,
         flights,
+        flightAdmin,
         reservations,
         payments,
         session,
@@ -175,6 +179,7 @@ public final class FlightReservationApplication {
             runtime.customers(),
             runtime.roleManagement(),
             runtime.flights(),
+            runtime.flightAdmin(),
             runtime.reservations(),
             runtime.payments(),
             runtime.session(),
@@ -193,6 +198,7 @@ public final class FlightReservationApplication {
       CustomerService customers,
       RoleManagementService roleManagement,
       FlightSearchService flights,
+      FlightAdminService flightAdmin,
       ReservationService reservations,
       PaymentService payments,
       SessionManager session,

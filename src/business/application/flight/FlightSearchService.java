@@ -5,6 +5,7 @@ import business.domain.access.AuthorizationPolicy;
 import business.domain.access.Permission;
 import business.domain.flight.DepartureTimeSortStrategy;
 import business.domain.flight.FlightDetails;
+import business.domain.flight.FlightScheduleStatus;
 import business.domain.flight.FlightSearchCriteria;
 import business.domain.flight.FlightSortStrategy;
 import business.domain.flight.FlightSummary;
@@ -59,5 +60,15 @@ public final class FlightSearchService {
       return Optional.empty();
     }
     return transactions.execute(scope -> scope.flights().findFlightDetailsById(flightId));
+  }
+
+  public List<FlightDetails> viewFlightSchedules(
+      FlightSearchCriteria criteria, FlightScheduleStatus statusFilter) {
+    Objects.requireNonNull(criteria, "criteria");
+    AuthenticatedPrincipal principal = session.requirePrincipal();
+    authorization.require(principal, Permission.VIEW_SCHEDULES);
+    return List.copyOf(
+        transactions.execute(
+            scope -> scope.flights().searchFlightSchedules(criteria, statusFilter)));
   }
 }

@@ -14,9 +14,20 @@ public final class AccessNavigation {
     return switch (principal.role()) {
       case CUSTOMER -> List.of(Section.MY_PROFILE, Section.FLIGHTS, Section.RESERVATIONS);
       case FLIGHT_AGENT ->
-          List.of(Section.MY_PROFILE, Section.FLIGHTS, Section.CUSTOMERS, Section.RESERVATIONS);
+          List.of(
+              Section.MY_PROFILE,
+              Section.FLIGHTS,
+              Section.SCHEDULES,
+              Section.CUSTOMERS,
+              Section.RESERVATIONS);
       case SYSTEM_ADMINISTRATOR ->
-          List.of(Section.MY_PROFILE, Section.FLIGHTS, Section.CUSTOMERS, Section.MANAGE_USERS);
+          List.of(
+              Section.MY_PROFILE,
+              Section.FLIGHTS,
+              Section.SCHEDULES,
+              Section.CUSTOMERS,
+              Section.MANAGE_FLIGHTS,
+              Section.MANAGE_USERS);
     };
   }
 
@@ -27,7 +38,9 @@ public final class AccessNavigation {
   public enum Section {
     MY_PROFILE,
     FLIGHTS,
+    SCHEDULES,
     CUSTOMERS,
+    MANAGE_FLIGHTS,
     MANAGE_USERS,
     RESERVATIONS
   }

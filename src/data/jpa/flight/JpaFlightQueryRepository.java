@@ -25,10 +25,9 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 
-// Adapter Pattern - Adapter
-/** JPA adapter querying scheduled flights and computing available seat counts. */
+// Adapters Pattern - Adapter
+/** JPA adapter querying flights, schedules, and computing available seat counts. */
 public final class JpaFlightQueryRepository implements FlightQueryRepository {
-  // Adapter Pattern - Adaptee
   private final EntityManager entityManager;
 
   public JpaFlightQueryRepository(EntityManager entityManager) {
@@ -38,14 +37,77 @@ public final class JpaFlightQueryRepository implements FlightQueryRepository {
   @Override
   public List<FlightSummary> searchScheduledFlights(FlightSearchCriteria criteria) {
     Objects.requireNonNull(criteria, "criteria");
+    List<FlightEntity> flights = queryFlights(criteria, FlightStatus.SCHEDULED, false);
+    if (flights.isEmpty()) {
+      return List.of();
+    }
+    Map<Long, Long> reservedSeatsByFlight = findReservedSeatCounts(FlightStatus.SCHEDULED);
+    return flights.stream()
+        .map(
+            entity ->
+                toSummary(entity, reservedSeatsByFlight.getOrDefault(entity.getFlightId(), 0L)))
+        .toList();
+  }
+
+  @Override
+  public List<FlightDetails> searchFlightSchedules(
+      FlightSearchCriteria criteria, FlightScheduleStatus statusFilter) {
+    Objects.requireNonNull(criteria, "criteria");
+    FlightStatus jpaStatus = statusFilter == null ? null : toEntityStatus(statusFilter);
+    List<FlightEntity> flights = queryFlights(criteria, jpaStatus, true);
+    if (flights.isEmpty()) {
+      return List.of();
+    }
+    Map<Long, Long> reservedSeatsByFlight = findReservedSeatCounts(jpaStatus);
+    return flights.stream()
+        .map(
+            entity ->
+                toDetails(entity, reservedSeatsByFlight.getOrDefault(entity.getFlightId(), 0L)))
+        .toList();
+  }
+
+  @Override
+  public Optional<FlightDetails> findFlightDetailsById(long flightId) {
+    if (flightId <= 0) {
+      return Optional.empty();
+    }
+    List<FlightEntity> matches =
+        entityManager
+            .createQuery(
+                "SELECT f FROM FlightEntity f "
+                    + "JOIN FETCH f.airline "
+                    + "JOIN FETCH f.route r "
+                    + "JOIN FETCH r.originAirport "
+                    + "JOIN FETCH r.destinationAirport "
+                    + "JOIN FETCH f.aircraft "
+                    + "WHERE f.flightId = :flightId",
+                FlightEntity.class)
+            .setParameter("flightId", flightId)
+            .getResultList();
+    if (matches.isEmpty()) {
+      return Optional.empty();
+    }
+    FlightEntity entity = matches.getFirst();
+    long reservedSeats = findReservedSeatCountForFlight(flightId);
+    return Optional.of(toDetails(entity, reservedSeats));
+  }
+
+  private List<FlightEntity> queryFlights(
+      FlightSearchCriteria criteria, FlightStatus statusFilter, boolean fetchAircraft) {
     StringBuilder jpql =
         new StringBuilder(
             "SELECT f FROM FlightEntity f "
                 + "JOIN FETCH f.airline a "
                 + "JOIN FETCH f.route r "
                 + "JOIN FETCH r.originAirport o "
-                + "JOIN FETCH r.destinationAirport d "
-                + "WHERE f.flightStatus = :status");
+                + "JOIN FETCH r.destinationAirport d ");
+    if (fetchAircraft) {
+      jpql.append("JOIN FETCH f.aircraft ");
+    }
+    jpql.append("WHERE 1 = 1");
+    if (statusFilter != null) {
+      jpql.append(" AND f.flightStatus = :status");
+    }
     if (criteria.origin() != null) {
       jpql.append(
           " AND (UPPER(o.airportCode) = :originUpper "
@@ -72,10 +134,10 @@ public final class JpaFlightQueryRepository implements FlightQueryRepository {
     }
     jpql.append(" ORDER BY f.departureAtUtc ASC, f.flightNumber ASC, f.flightId ASC");
 
-    TypedQuery<FlightEntity> query =
-        entityManager
-            .createQuery(jpql.toString(), FlightEntity.class)
-            .setParameter("status", FlightStatus.SCHEDULED);
+    TypedQuery<FlightEntity> query = entityManager.createQuery(jpql.toString(), FlightEntity.class);
+    if (statusFilter != null) {
+      query.setParameter("status", statusFilter);
+    }
     if (criteria.origin() != null) {
       query.setParameter("originUpper", criteria.origin().toUpperCase(Locale.ROOT));
       query.setParameter("originLike", toContainsLikePattern(criteria.origin()));
@@ -114,49 +176,7 @@ public final class JpaFlightQueryRepository implements FlightQueryRepository {
                   })
               .toList();
     }
-    if (flights.isEmpty()) {
-      return List.of();
-    }
-    Map<Long, Long> reservedSeatsByFlight = findReservedSeatCounts();
-    return flights.stream()
-        .map(
-            entity ->
-                toSummary(entity, reservedSeatsByFlight.getOrDefault(entity.getFlightId(), 0L)))
-        .toList();
-  }
-
-  @Override
-  public Optional<FlightDetails> findFlightDetailsById(long flightId) {
-    if (flightId <= 0) {
-      return Optional.empty();
-    }
-    List<FlightEntity> matches =
-        entityManager
-            .createQuery(
-                "SELECT f FROM FlightEntity f "
-                    + "JOIN FETCH f.airline "
-                    + "JOIN FETCH f.route r "
-                    + "JOIN FETCH r.originAirport "
-                    + "JOIN FETCH r.destinationAirport "
-                    + "JOIN FETCH f.aircraft "
-                    + "WHERE f.flightId = :flightId",
-                FlightEntity.class)
-            .setParameter("flightId", flightId)
-            .getResultList();
-    if (matches.isEmpty()) {
-      return Optional.empty();
-    }
-    FlightEntity entity = matches.getFirst();
-    long reservedSeats = findReservedSeatCountForFlight(flightId);
-    AircraftEntity aircraft = entity.getAircraft();
-    RouteEntity route = entity.getRoute();
-    return Optional.of(
-        new FlightDetails(
-            toSummary(entity, reservedSeats),
-            aircraft.getModel(),
-            aircraft.getRegistrationCode(),
-            route.getDistanceMeters(),
-            toScheduleStatus(entity.getFlightStatus())));
+    return flights;
   }
 
   private long findReservedSeatCountForFlight(long flightId) {
@@ -173,33 +193,25 @@ public final class JpaFlightQueryRepository implements FlightQueryRepository {
     return total == null ? 0L : total.longValue();
   }
 
-  private static FlightScheduleStatus toScheduleStatus(FlightStatus status) {
-    return switch (status) {
-      case SCHEDULED -> FlightScheduleStatus.SCHEDULED;
-      case CANCELLED -> FlightScheduleStatus.CANCELLED;
-      case DEPARTED -> FlightScheduleStatus.DEPARTED;
-      case COMPLETED -> FlightScheduleStatus.COMPLETED;
-    };
-  }
-
-  private static String toContainsLikePattern(String term) {
-    String lower = term.toLowerCase(Locale.ROOT);
-    String escaped = lower.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
-    return "%" + escaped + "%";
-  }
-
-  private Map<Long, Long> findReservedSeatCounts() {
-    List<Object[]> rows =
+  private Map<Long, Long> findReservedSeatCounts(FlightStatus statusFilter) {
+    String jpql =
+        statusFilter == null
+            ? "SELECT r.flight.flightId, SUM(r.passengerCount) "
+                + "FROM ReservationEntity r "
+                + "WHERE r.status <> :cancelled "
+                + "GROUP BY r.flight.flightId"
+            : "SELECT r.flight.flightId, SUM(r.passengerCount) "
+                + "FROM ReservationEntity r "
+                + "WHERE r.flight.flightStatus = :status AND r.status <> :cancelled "
+                + "GROUP BY r.flight.flightId";
+    TypedQuery<Object[]> query =
         entityManager
-            .createQuery(
-                "SELECT r.flight.flightId, SUM(r.passengerCount) "
-                    + "FROM ReservationEntity r "
-                    + "WHERE r.flight.flightStatus = :status AND r.status <> :cancelled "
-                    + "GROUP BY r.flight.flightId",
-                Object[].class)
-            .setParameter("status", FlightStatus.SCHEDULED)
-            .setParameter("cancelled", ReservationStatus.CANCELLED)
-            .getResultList();
+            .createQuery(jpql, Object[].class)
+            .setParameter("cancelled", ReservationStatus.CANCELLED);
+    if (statusFilter != null) {
+      query.setParameter("status", statusFilter);
+    }
+    List<Object[]> rows = query.getResultList();
     Map<Long, Long> counts = new HashMap<>(rows.size());
     for (Object[] row : rows) {
       Long flightId = (Long) row[0];
@@ -209,6 +221,41 @@ public final class JpaFlightQueryRepository implements FlightQueryRepository {
       }
     }
     return counts;
+  }
+
+  private static String toContainsLikePattern(String term) {
+    String lower = term.toLowerCase(Locale.ROOT);
+    String escaped = lower.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
+    return "%" + escaped + "%";
+  }
+
+  private static FlightScheduleStatus toScheduleStatus(FlightStatus status) {
+    return switch (status) {
+      case SCHEDULED -> FlightScheduleStatus.SCHEDULED;
+      case CANCELLED -> FlightScheduleStatus.CANCELLED;
+      case DEPARTED -> FlightScheduleStatus.DEPARTED;
+      case COMPLETED -> FlightScheduleStatus.COMPLETED;
+    };
+  }
+
+  private static FlightStatus toEntityStatus(FlightScheduleStatus status) {
+    return switch (status) {
+      case SCHEDULED -> FlightStatus.SCHEDULED;
+      case CANCELLED -> FlightStatus.CANCELLED;
+      case DEPARTED -> FlightStatus.DEPARTED;
+      case COMPLETED -> FlightStatus.COMPLETED;
+    };
+  }
+
+  private static FlightDetails toDetails(FlightEntity entity, long reservedSeats) {
+    AircraftEntity aircraft = entity.getAircraft();
+    RouteEntity route = entity.getRoute();
+    return new FlightDetails(
+        toSummary(entity, reservedSeats),
+        aircraft.getModel(),
+        aircraft.getRegistrationCode(),
+        route.getDistanceMeters(),
+        toScheduleStatus(entity.getFlightStatus()));
   }
 
   private static FlightSummary toSummary(FlightEntity entity, long reservedSeats) {
