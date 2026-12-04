@@ -2,7 +2,7 @@
 
 A standalone desktop flight reservation project using Java 21, Swing/FlatLaf, SQLite, Flyway, and Hibernate/JPA.
 
-**Current status:** The application provides customer registration, sign-in/out, customer profile management, staff-assisted registration, administrator role promotion, monthly promotional news, flight search, booking and reservation management, simulated payment, and a shared role-aware Swing window.
+Customers can search flights, manage their bookings, and pay with simulated cards. Flight agents can view schedules and assist customers with profiles and reservations. Administrators can manage flights, routes, and aircraft and promote accounts. The app also supports self-registration and monthly promotional notices for customers.
 
 ## Quick start
 
@@ -48,7 +48,7 @@ Each application launch opens the login screen. For the course demonstration, us
 | Flight agent | `taylor.brooks@flight-resv.test` | `Demo-Agent-2026!` |
 | Administrator | `alex.chen@flight-resv.test` | `Demo-Admin-2026!` |
 
-Other demonstration accounts and example bookings are listed in [Demo data](./docs/reference/demo-data.md#demo-accounts-and-booking-scenarios).
+See [Demo accounts and bookings](./docs/reference/demo-data.md#demo-accounts-and-booking-scenarios) and [Simulated payment test cards](./docs/reference/demo-data.md#simulated-payment-test-cards).
 
 ## Repository guide
 
@@ -58,7 +58,7 @@ Other demonstration accounts and example bookings are listed in [Demo data](./do
 | [resources/](./resources/) | Runtime resources, migration scripts, and the JPA descriptor template |
 | [tests/](./tests/) | JUnit tests; future fixtures belong in `tests/resources/` |
 | [buildSrc/](./buildSrc/) | Gradle task code that generates JPA registration metadata |
-| [docs/](./docs/) | Development guides, system and feature design, UML sources, and reference material |
+| [docs/](./docs/) | Development guides, system and feature design, and reference material |
 
 ## Project documentation
 
@@ -67,9 +67,7 @@ Browse the complete [documentation index](./docs/README.md).
 | Area | Documentation |
 | --- | --- |
 | Contributing | [Development workflow](./docs/contributing/workflow.md), [code organization and conventions](./docs/contributing/code-organization.md), [persistence development](./docs/contributing/persistence.md), and [packaging](./docs/contributing/packaging.md) |
-| System design | [Architecture overview](./docs/design/architecture.md) and [data model](./docs/design/data-model.md) |
-| Feature design | [Accounts and access](./docs/design/features/accounts-and-access.md) and [monthly promotions](./docs/design/features/monthly-promotions.md) |
-| UML | [Diagram source and export conventions](./docs/design/uml/README.md) |
+| System and feature design | [Design index](./docs/design/README.md) |
 | Reference | [Demo data and scenarios](./docs/reference/demo-data.md) and [database migration catalogue](./resources/db/migration/README.md) |
 
 See the [contributor guide](./CONTRIBUTING.md) for the recommended development entry point.

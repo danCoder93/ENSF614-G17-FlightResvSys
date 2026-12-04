@@ -26,10 +26,10 @@ The entity model separates reusable `Promotion` content, the shared `MonthlyProm
 
 The [V4 SQL migration](../../../resources/db/migration/V4__monthly_promotions.sql) seeds 12 worldwide destination-oriented promotional messages and adds customer-specific display receipts. It retains V1's database-wide receipt table for compatibility without using that table to suppress customer deliveries. Promotion content has no administrator editor.
 
-Messages include optional coupon code, percentage, and destination metadata. The destination references the existing airport table. The notification feature does not validate codes or change fares. When booking/payment is implemented, its feature owner should add code validation and price application before treating these codes as redeemable. Storing the metadata does not implement checkout redemption.
+Messages can include a coupon code, discount percentage, and destination. The destination references the airport table.
 
 ---
 
 ## Related documentation
 
-[Documentation index](../../README.md) · [Accounts and access](./accounts-and-access.md) · [Data model](../data-model.md) · [Migration catalogue](../../../resources/db/migration/README.md) · [UML diagrams](../uml/README.md)
+[Documentation index](../../README.md) · [Accounts and access](./accounts-and-access.md) · [Data model](../data-model.md) · [Migration catalogue](../../../resources/db/migration/README.md)

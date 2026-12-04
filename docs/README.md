@@ -24,7 +24,7 @@ Use this index to move between project instructions, system design, feature beha
 
 | Document | Use it for |
 | --- | --- |
-| [Demo data and scenarios](./reference/demo-data.md) | Seeded accounts, schedules, bookings, and dataset limitations |
+| [Demo data and scenarios](./reference/demo-data.md) | Seeded accounts, schedules, bookings, simulated payment cards, and dataset limitations |
 | [Database migration catalogue](../resources/db/migration/README.md) | Versioned schema/data changes and compatibility notes |
 
 ---

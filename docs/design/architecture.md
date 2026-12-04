@@ -25,10 +25,13 @@ flowchart TB
   end
   User --> Views
   Views --> UseCases
-  Composition -. wires implementations .-> Ports
+  Composition --> UseCases
+  Composition -. creates concrete adapters .-> Adapters
   UseCases --> Domain
   UseCases --> Ports
+  Ports --> Domain
   Adapters -. implements .-> Ports
+  Adapters --> Domain
   Adapters --> Db
   Migrations --> Db
 ```
@@ -41,7 +44,7 @@ flowchart TB
 | Business | Use-case coordination, domain rules, permission checks, and persistence ports | Swing, JDBC, JPA annotations, and adapter-specific details |
 | Data | SQLite/JPA mappings, query adapters, converters, Flyway migrations, and transaction implementation | Deciding feature policy or returning persistence objects beyond the adapter boundary |
 
-The source layout mirrors the layers: `src/presentation/`, `src/business/`, and `src/data/`. The dependency rule is inward: the business layer defines the interfaces that data adapters implement. The launcher is the composition root that connects those abstractions to concrete data implementations.
+The source layout mirrors the layers: `src/presentation/`, `src/business/`, and `src/data/`. The dependency rule is inward: the business layer defines the interfaces that data adapters implement. [FlightReservationApplication](../../src/presentation/FlightReservationApplication.java) is the composition root that wires services to concrete adapters.
 
 ## Patterns used
 
@@ -54,7 +57,7 @@ The source layout mirrors the layers: `src/presentation/`, `src/business/`, and 
 | Materialized domain/read models | Adapters map entities to domain objects or immutable read data | Persistence entities and lazy proxies do not escape the data layer |
 | EDT plus background work | Swing updates run on the event-dispatch thread; blocking persistence work runs on workers | Keeps the desktop interface responsive while preserving Swing thread safety |
 
-These patterns describe the current implementation. Feature-specific behavior and cross-feature contracts are documented in [feature designs](./README.md#system-design); Java source placement, formatting, and contributor workflow are in the [code organization guide](../contributing/code-organization.md).
+These patterns describe the current implementation. See the [design index](./README.md) for feature behavior and the [code organization guide](../contributing/code-organization.md) for source placement and conventions.
 
 ---
 

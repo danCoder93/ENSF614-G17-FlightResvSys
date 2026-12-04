@@ -18,7 +18,6 @@ flowchart LR
   Revision[Reservation revision snapshot]
   Payment[Simulated payment attempt]
   Promotion[Promotion content]
-  Airport[Airport reference]
   Selection[Monthly promotion selection]
   CustomerReceipt[Customer/month display receipt]
   LegacyReceipt[Legacy database/month display receipt]
@@ -148,19 +147,19 @@ erDiagram
 | `payment_record` | Simulated attempt, idempotency key, amount/status/time, priced reservation revision |
 | `promotion`, `monthly_promotion_selection`, display receipts | Reusable content with optional coupon metadata, one shared monthly selection, retained legacy receipt, and one idempotent display receipt per customer/month. Promotion destination codes reference the shared `airport` table. |
 
-`payment_record` references its priced revision through `(reservation_id, priced_revision_no)`. Map that composite association once; do not create a second writable relationship on the reused `reservation_id`. The booking transaction inserts the initial reservation revision atomically with its reservation; the FK alone cannot require that a revision row exists.
+`payment_record` references its priced revision through `(reservation_id, priced_revision_no)`. The booking transaction inserts the initial reservation revision atomically with its reservation. A [successful simulated payment](./features/reservations.md#payment) updates the attempt, confirms the booking, and appends a confirmation revision in one transaction. Card details are not stored.
 
 ## Requirements and UML traceability
 
 | Source evidence | Design decision | Persistence result |
 | --- | --- | --- |
-| PRD login/roles: FR-7.1-01/02, FR-2.1-01/02; US-01/02/19; UC-01. The use-case diagram includes role identification in Login and includes Signup. | Login is an application use case; role is account data. Store a credential verifier, not the baseline class diagram's plaintext `password` attribute. | `user_account` stores normalized email, verifier, role, status, and version. SQL checks allowed role/status values and unique email. |
+| PRD login/roles: FR-7.1-01/02, FR-2.1-01/02; US-01/02/17; UC-01. The use-case diagram includes role identification in Login and includes Signup. | Login is an application use case; role is account data. Store a credential verifier, not the baseline class diagram's plaintext `password` attribute. | `user_account` stores normalized email, verifier, role, status, and version. SQL checks allowed role/status values and unique email. |
 | Baseline class diagram: `AbstractUser` with Customer/FlightAgent/Administrator subclasses; Customer combines profile and feature operations; `UserStore` represents account access. | Use one account with an assigned role and associated customer/staff profiles. Use-case coordination and repository access belong in application/business interfaces, with JPA adapters in `data`. | `user_account`, `customer_profile`, and `staff_profile`; no table-per-role hierarchy and no login method on a persistence entity. |
-| PRD customer management: FR-3.3-01/02/03; US-13/14/15; accepted account/access decisions. | Create account and customer profile together through self-registration or authorized staff assistance. Keep personal edits separate from credentials and role promotion. | `customer_profile` has a required unique FK to `user_account`; staff identities use the account ID as a shared PK/FK. |
-| PRD flight search/administration: FR-3.1-01–04, FR-3.4-01–03; US-03–05/10–12/20. Baseline class diagram has Flight, FlightSchedule, Route, and Aircraft; Route carries airport strings. | Persist a concrete dated flight and normalize route endpoints into reusable Airport references; Airport is a relational refinement, not a baseline UML class. | `airport`, `airline`, `route`, `aircraft`, `flight`; schedule times and offered capacity belong to the flight occurrence. |
-| PRD reservations/history: FR-3.2-01–05; US-06–09/21/22; reservation use cases. | Retain current reservations for booking history. Add lightweight snapshots so modifications do not erase prior price/itinerary; snapshots extend the basic history requirement. | `reservation` plus append-only `reservation_revision`; customer/flight FKs and restrictive deletion. |
-| PRD payment simulation: FR-3.5-01; US-23; the supplied use-case diagram includes Simulated Payment. PRD UC-03 is blank; the course requires a payment state diagram, but none is present in the supplied artifacts. | Keep attempts as records tied to the revision they priced; do not imply the current state codes came from a supplied state diagram or model real payment credentials/settlement. | `payment_record` with attempt key, amount/status, composite priced-revision FK, and one-success-per-reservation index. |
-| PRD FR-3.7-01–03, US-16–18, NFR-06; Term Project §3.7; | Use PRD identifiers for feature traceability and §3.7 as the instructor's assignment authority for first-day customer notification, random monthly selection on first application opening, and once-only display. | `promotion` and `monthly_promotion_selection` retain reusable content and one monthly choice. V4 adds `customer_promotion_display_receipt(month_start, customer_id)`; legacy V1 database-wide receipts remain for compatibility and do not suppress V4 customer deliveries. See the [monthly promotions design](./features/monthly-promotions.md). |
+| PRD customer management: FR-3.3-01–03; US-12/13/17. | Create account and customer profile together through self-registration or authorized staff assistance. Keep personal edits separate from credentials and role promotion. | `customer_profile` has a required unique FK to `user_account`; staff identities use the account ID as a shared PK/FK. |
+| PRD flight search/administration: FR-3.1-01–04, FR-3.4-01–03; US-03–05/09–11/18. Baseline class diagram has Flight, FlightSchedule, Route, and Aircraft; Route carries airport strings. | Persist a concrete dated flight and normalize route endpoints into reusable Airport references; Airport is a relational refinement, not a baseline UML class. | `airport`, `airline`, `route`, `aircraft`, `flight`; schedule times and offered capacity belong to the flight occurrence. |
+| PRD reservations/history: FR-3.2-01–05; US-06–08/19/20. | Retain current reservations and snapshots so changes do not erase prior prices, itineraries, or statuses. | `reservation` plus append-only `reservation_revision`; customer/flight FKs and restrictive deletion. |
+| PRD payment simulation: FR-3.5-01; US-21. | Tie each simulated attempt to the revision it priced. Store outcomes, not card data or real settlements. | `payment_record` with attempt key, amount/status, composite priced-revision FK, and one-success-per-reservation index. |
+| PRD monthly promotions: FR-3.6-01–03, US-14–16, NFR-06; Term Project §3.7. | Select one promotion per month and track display separately for each customer. | `promotion` and `monthly_promotion_selection` retain reusable content and one monthly choice. V4 adds `customer_promotion_display_receipt(month_start, customer_id)`; legacy V1 database-wide receipts remain for compatibility and do not suppress V4 customer deliveries. See the [monthly promotions design](./features/monthly-promotions.md). |
 | Term project: standalone GUI, embedded database, three layers; UML/use-case traceability and clear separation of boundary, control, and entity responsibilities. | Relational tables model durable state, not every UML class or operation. Domain and application code remain independent of JPA; the use case owns cross-row work. | SQLite schema via Flyway, JPA mappings under `data`, business repository ports, transaction-scoped adapters. The ERD complements rather than replaces required course UML. |
 
 
@@ -174,7 +173,7 @@ erDiagram
 | Money | Integer minor units plus currency code; no floating-point amounts. |
 | Concurrency | `@Version` detects stale row updates; it does not replace reservation revision numbers or capacity checks. |
 | Schema lifecycle | Flyway owns durable schema changes; Hibernate `hbm2ddl.auto=none`. Applied migrations are append-only and change alongside JPA mappings. |
-| Transactions | One use-case boundary shares one transaction-scoped entity manager across participating repositories. Application code enforces cross-row capacity rules; SQLite's single-writer behavior is not that rule. |
+| Transactions | Participating repositories share one entity manager per transaction. A workflow can use more than one transaction. Application code enforces cross-row capacity rules. |
 
 Exact column constraints, defaults, states, and indexes are defined in the migrations and corresponding entity mappings.
 

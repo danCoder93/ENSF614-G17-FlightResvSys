@@ -22,7 +22,7 @@ In **Flights**, filter scheduled flights by origin, destination, departure date 
 
 Use **Sort by** to order results by **Departure time** or **Price**. Price sorting compares fare amounts as displayed, without converting between currencies.
 
-Selecting a flight loads its itinerary, aircraft, distance, duration, fare, status, and current seat availability. Full flights are flagged. A scheduled flight with seats can enable **Book selected flight** for a customer, but that UI check is not a booking guarantee: the [reservation workflow](./reservations.md#booking-workflow) rechecks departure time, fare, itinerary, and capacity before saving.
+Selecting a flight loads its itinerary, aircraft, distance, duration, fare, status, and current seat availability. Full flights are flagged. Search uses the stored `SCHEDULED` status, so a past flight can still appear and enable **Book selected flight** if it has seats. The [reservation workflow](./reservations.md#booking-workflow) rejects past departures and rechecks fare, itinerary, and capacity before saving.
 
 ## Viewing the staff timetable
 
@@ -37,6 +37,8 @@ Selecting a flight loads its itinerary, aircraft, distance, duration, fare, stat
 - **Aircraft:** Add or edit model, optional unique registration, and capacity; retire or reactivate aircraft. Capacity cannot drop below the seat capacity of any scheduled flight assigned to that aircraft.
 
 When a flight's departure or arrival time changes, the application saves a `MODIFIED` revision for every active reservation on that flight in the same transaction as the schedule update. This keeps the new itinerary and its history consistent.
+
+The assigned route is chosen when creating a flight and is read-only when editing it. Changing a flight's status does not cancel its reservations; [payment](./reservations.md#payment) is blocked if the flight is no longer scheduled.
 
 ## Implementation references
 

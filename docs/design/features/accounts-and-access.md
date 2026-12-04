@@ -4,7 +4,7 @@ This feature design explains account registration, login/logout, customer-profil
 
 ## Start the application and sign in
 
-See the [README](../../../README.md#accounts-and-profiles) for launch and [Demo data](../../reference/demo-data.md#demo-accounts-and-booking-scenarios) for accounts. This document explains feature behavior; the [mapping example](../../contributing/domain-to-persistence-mapping.md) follows the concrete implementation through the layers.
+See the [quick start](../../../README.md#quick-start) for launch and [Demo data](../../reference/demo-data.md#demo-accounts-and-booking-scenarios) for accounts. The [mapping example](../../contributing/domain-to-persistence-mapping.md) follows the implementation through the layers.
 
 ## Account, profile, and session model
 
@@ -38,7 +38,7 @@ The [data model](../data-model.md#logical-model) defines account/profile relatio
 
 ## Integrating another feature
 
-The shared application window owns the account/session and fixed authorization contracts, plus insertion points for other feature tabs. Each feature retains its own workflow and authorization checks. Booking changes, seat selection, and payment UI belong to their respective feature implementations.
+The shared application window hosts role-specific feature tabs. Each feature retains its own workflow and authorization checks. See the [flights](./flights.md) and [reservations](./reservations.md) guides for those workflows and payment.
 
 Login begins an attempt generation before background work. Authentication loads credentials and required profile state in one short transaction, closes that transaction before PBKDF2 verification, and establishes account ID/role only if the generation is still current. A delayed completion must not restore a logged-out session.
 
@@ -52,4 +52,4 @@ Reservation-management permissions are exclusive to the Customer and Flight Agen
 
 ## Related documentation
 
-[Documentation index](../../README.md) · [Monthly promotions](./monthly-promotions.md) · [Data model](../data-model.md) · [Demo data](../../reference/demo-data.md) · [Domain-to-persistence example](../../contributing/domain-to-persistence-mapping.md) · [UML diagrams](../uml/README.md)
+[Documentation index](../../README.md) · [Monthly promotions](./monthly-promotions.md) · [Data model](../data-model.md) · [Demo data](../../reference/demo-data.md) · [Domain-to-persistence example](../../contributing/domain-to-persistence-mapping.md)

@@ -64,7 +64,7 @@ Airlines are selected as carriers for this connected route network, not as an in
 
 ## Schedule and fares
 
-All departures are explicit UTC timestamps on **2026-12-15**. Two east/west trips arrive on **2026-12-16**. Instructors can use the departure date 2026-12-15 for the seeded schedule.
+All seeded departure timestamps are on **2026-12-15 UTC**. Search interprets the date in the origin airport's local time zone.
 
 Dates are deliberately fixed so all installations receive the same records. After those dates pass, the flights remain in the database as historical records. There is no automatic date shifting or schedule replenishment.
 
@@ -109,7 +109,7 @@ V2 does not seed promotion content, monthly promotion selections, or display rec
 
 ## Simulated payment test cards
 
-Sign in as Sam Rivera and choose **Pay now** on the pending booking in **My Bookings**, or create a new booking for an upcoming flight if the seeded flight has departed. Use any demo cardholder name, an unexpired date in `MM/YY` format (for example, `12/30`), and security code `123`.
+Sign in as Sam Rivera and choose **Pay now** on the pending booking in **My Bookings** while its flight is still upcoming and scheduled. If the seeded flight has departed and there are no upcoming flights, create one in **Manage Flights** as an administrator, then sign in as a customer and make a new booking. Use any demo cardholder name, an unexpired date in `MM/YY` format (for example, `12/30`), and security code `123`.
 
 | Test card | Result |
 | --- | --- |

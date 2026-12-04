@@ -9,6 +9,8 @@ Use the Gradle Wrapper from the repository root:
 ./gradlew build
 ```
 
+**NOTE:** Both the application and the build logic require JDK 21.
+
 `build` compiles the application, runs JUnit tests, and checks formatting. To run one test class, use its fully qualified name:
 
 ```sh
