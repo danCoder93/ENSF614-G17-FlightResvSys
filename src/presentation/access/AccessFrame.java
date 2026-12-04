@@ -5,6 +5,7 @@ import business.application.access.CustomerService;
 import business.application.access.RegistrationService;
 import business.application.access.RoleManagementService;
 import business.application.flight.FlightSearchService;
+import business.application.payment.PaymentService;
 import business.application.promotion.PromotionService;
 import business.application.reservation.ReservationService;
 import business.domain.access.AuthenticatedPrincipal;
@@ -12,7 +13,9 @@ import business.domain.account.UserRole;
 import business.domain.flight.FlightSearchCriteria;
 import business.domain.flight.FlightSortStrategy;
 import business.domain.flight.FlightSummary;
+import business.domain.payment.PaymentRecord;
 import business.domain.reservation.Reservation;
+import business.domain.reservation.ReservationRevision;
 import business.interfaces.access.CurrentSession;
 import java.awt.BorderLayout;
 import java.awt.CardLayout;
@@ -38,6 +41,7 @@ import javax.swing.JTextArea;
 import javax.swing.SwingUtilities;
 import presentation.flight.FlightsPanel;
 import presentation.reservation.BookingDialog;
+import presentation.reservation.PaymentDialog;
 import presentation.reservation.ReservationsPanel;
 
 /** One shared Swing window for login, registration, and role-permitted Package A views. */
@@ -53,6 +57,7 @@ public final class AccessFrame extends JFrame {
   private final RoleManagementService roleManagement;
   private final FlightSearchService flights;
   private final ReservationService reservations;
+  private final PaymentService payments;
   private final CurrentSession session;
   private final PromotionDeliveryQueue promotionDeliveries;
   private final PromotionNotificationController promotionController;
@@ -87,6 +92,7 @@ public final class AccessFrame extends JFrame {
       RoleManagementService roleManagement,
       FlightSearchService flights,
       ReservationService reservations,
+      PaymentService payments,
       CurrentSession session,
       AccessTasks tasks,
       PromotionService promotions,
@@ -104,6 +110,7 @@ public final class AccessFrame extends JFrame {
     this.roleManagement = Objects.requireNonNull(roleManagement, "roleManagement");
     this.flights = Objects.requireNonNull(flights, "flights");
     this.reservations = Objects.requireNonNull(reservations, "reservations");
+    this.payments = Objects.requireNonNull(payments, "payments");
     this.session = Objects.requireNonNull(session, "session");
     this.tasks = Objects.requireNonNull(tasks, "tasks");
     this.promotionDeliveries = Objects.requireNonNull(promotionDeliveries, "promotionDeliveries");
@@ -391,8 +398,11 @@ public final class AccessFrame extends JFrame {
             submit(
                 homeGeneration,
                 false,
-                () -> reservations.history(booking.id()),
-                history -> reservationsPanel.showHistory(booking, history),
+                () ->
+                    new BookingHistory(
+                        reservations.history(booking.id()), payments.payments(booking.id())),
+                history ->
+                    reservationsPanel.showHistory(booking, history.revisions(), history.payments()),
                 this::reservationFailure),
         booking ->
             submit(
@@ -404,7 +414,39 @@ public final class AccessFrame extends JFrame {
                   SwingUtilities.invokeLater(this::loadReservations);
                 },
                 this::reservationFailure),
-        this::chooseModification);
+        this::chooseModification,
+        this::payBooking);
+  }
+
+  private record BookingHistory(
+      List<ReservationRevision> revisions, List<PaymentRecord> payments) {}
+
+  private void payBooking(Reservation booking) {
+    long generation = homeGeneration;
+    PaymentDialog.show(this, booking)
+        .ifPresent(
+            card ->
+                submit(
+                    generation,
+                    true,
+                    () -> payments.pay(booking.id(), booking.revision(), card),
+                    receipt -> {
+                      JTextArea text =
+                          new JTextArea(
+                              receipt.message()
+                                  + "\n\n"
+                                  + ReservationsPanel.confirmation(receipt.reservation()));
+                      text.setEditable(false);
+                      JOptionPane.showMessageDialog(
+                          this,
+                          text,
+                          receipt.approved() ? "Payment approved" : "Payment declined",
+                          receipt.approved()
+                              ? JOptionPane.INFORMATION_MESSAGE
+                              : JOptionPane.WARNING_MESSAGE);
+                      SwingUtilities.invokeLater(this::loadReservations);
+                    },
+                    this::reservationFailure));
   }
 
   private void createBooking(FlightSummary flight) {

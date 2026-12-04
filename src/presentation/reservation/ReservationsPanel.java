@@ -1,6 +1,7 @@
 package presentation.reservation;
 
 import business.domain.account.UserRole;
+import business.domain.payment.PaymentRecord;
 import business.domain.reservation.Reservation;
 import business.domain.reservation.ReservationRevision;
 import java.awt.BorderLayout;
@@ -49,6 +50,7 @@ public final class ReservationsPanel extends JPanel {
   private final JTable table = new JTable(model);
   private final JButton refresh = new JButton("Refresh bookings");
   private final JButton details = new JButton("View history");
+  private final JButton pay = new JButton("Pay now");
   private final JButton cancel = new JButton("Cancel booking");
   private final JButton modify = new JButton("Modify booking");
   private final JLabel status = new JLabel(" ");
@@ -61,6 +63,17 @@ public final class ReservationsPanel extends JPanel {
       Consumer<Reservation> onDetails,
       Consumer<Reservation> onCancel,
       Consumer<Reservation> onModify) {
+    this(role, reload, onDetails, onCancel, onModify, null);
+  }
+
+  /** {@code onPay} may be null, in which case no payment action is offered. */
+  public ReservationsPanel(
+      UserRole role,
+      Runnable reload,
+      Consumer<Reservation> onDetails,
+      Consumer<Reservation> onCancel,
+      Consumer<Reservation> onModify,
+      Consumer<Reservation> onPay) {
     setLayout(new BorderLayout(12, 12));
     setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
     table.setName("reservations.table");
@@ -77,6 +90,9 @@ public final class ReservationsPanel extends JPanel {
     actions.add(refresh);
     actions.add(details);
     if (role == UserRole.CUSTOMER) {
+      if (onPay != null) {
+        actions.add(pay);
+      }
       actions.add(cancel);
     }
     if (role == UserRole.FLIGHT_AGENT) {
@@ -88,6 +104,7 @@ public final class ReservationsPanel extends JPanel {
     add(footer, BorderLayout.SOUTH);
     refresh.setName("reservations.refresh");
     details.setName("reservations.history");
+    pay.setName("reservations.pay");
     cancel.setName("reservations.cancel");
     modify.setName("reservations.modify");
     status.setName("reservations.status");
@@ -112,6 +129,10 @@ public final class ReservationsPanel extends JPanel {
     modify.addActionListener(
         event -> {
           if (selected() != null) onModify.accept(selected());
+        });
+    pay.addActionListener(
+        event -> {
+          if (selected() != null && onPay != null) onPay.accept(selected());
         });
     table.getSelectionModel().addListSelectionListener(event -> updateActions());
     updateActions();
@@ -159,6 +180,7 @@ public final class ReservationsPanel extends JPanel {
     details.setEnabled(!busy && booking != null);
     cancel.setEnabled(editable);
     modify.setEnabled(editable);
+    pay.setEnabled(editable && booking.status() == Reservation.Status.PENDING_PAYMENT);
   }
 
   public void setStatus(String message) {
@@ -166,6 +188,11 @@ public final class ReservationsPanel extends JPanel {
   }
 
   public void showHistory(Reservation booking, List<ReservationRevision> revisions) {
+    showHistory(booking, revisions, List.of());
+  }
+
+  public void showHistory(
+      Reservation booking, List<ReservationRevision> revisions, List<PaymentRecord> payments) {
     StringBuilder text = new StringBuilder(confirmation(booking));
     text.append("\n\nRevision history\n");
     for (var rev : revisions) {
@@ -189,6 +216,21 @@ public final class ReservationsPanel extends JPanel {
           .append(money(rev.totalMinor(), rev.currency()))
           .append("\nChanged: ")
           .append(rev.changedAt())
+          .append("\n\n");
+    }
+    text.append("Payment attempts\n");
+    if (payments.isEmpty()) {
+      text.append("None recorded.\n");
+    }
+    for (var payment : payments) {
+      text.append(payment.status())
+          .append("  ")
+          .append(money(payment.amountMinor(), payment.currency()))
+          .append("  for revision #")
+          .append(payment.pricedRevision())
+          .append("\nAttempted: ")
+          .append(payment.attemptedAt())
+          .append(payment.completedAt() == null ? "" : "  Completed: " + payment.completedAt())
           .append("\n\n");
     }
     JTextArea area = new JTextArea(text.toString(), 18, 57);
