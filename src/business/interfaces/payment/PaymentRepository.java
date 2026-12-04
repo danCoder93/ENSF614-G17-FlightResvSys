@@ -13,8 +13,9 @@ public interface PaymentRepository {
   List<PaymentRecord> payments(long reservationId);
 
   /**
-   * Records a pending attempt priced at the reservation's current revision. Earlier pending
-   * attempts for the reservation are closed as failed because only one attempt can be in flight.
+   * Records a pending attempt priced at the reservation's current revision if its flight is still
+   * scheduled. Earlier pending attempts for the reservation are closed as failed because only one
+   * attempt can be in flight.
    */
   PaymentRecord beginAttempt(
       long reservationId,
@@ -27,8 +28,9 @@ public interface PaymentRepository {
 
   /**
    * Finishes a pending attempt. An approved attempt confirms the reservation and appends a history
-   * revision in the same transaction, but only if the reservation is still pending payment at the
-   * revision that was priced; otherwise the attempt is recorded as failed and nothing is confirmed.
+   * revision in the same transaction, but only if the flight is still scheduled and the reservation
+   * is still pending payment at the revision that was priced; otherwise the attempt is recorded as
+   * failed and nothing is confirmed.
    */
   Completion complete(long paymentId, boolean approved, long actorId, Instant now);
 

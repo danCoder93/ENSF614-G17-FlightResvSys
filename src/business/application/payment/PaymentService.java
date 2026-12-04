@@ -100,9 +100,11 @@ public final class PaymentService {
         transactions.execute(
             repo -> repo.complete(attempt.id(), approved, principal.accountId(), completedAt));
     if (approved && !completion.confirmed()) {
-      // The failed attempt is already committed; the booking changed while payment was running.
+      // The failed attempt is already committed; the booking or flight changed during payment.
       throw new AccessFailure(
-          AccessFailure.Code.STALE_EDIT, null, "Booking changed while paying; no charge was kept.");
+          AccessFailure.Code.STALE_EDIT,
+          null,
+          "The booking or flight changed while paying; no charge was kept.");
     }
     return new PaymentReceipt(
         completion.payment(),

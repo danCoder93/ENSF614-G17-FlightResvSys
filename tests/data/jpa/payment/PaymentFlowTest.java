@@ -16,10 +16,13 @@ import business.domain.account.UserRole;
 import business.domain.payment.CardDetails;
 import business.domain.payment.PaymentRecord;
 import business.domain.reservation.Reservation;
+import business.interfaces.payment.PaymentGateway;
 import business.interfaces.payment.PaymentRepository;
 import business.interfaces.reservation.ReservationRepository;
 import data.jpa.JpaBootstrap;
 import data.jpa.JpaTransactionBoundary;
+import data.jpa.entity.FlightEntity;
+import data.jpa.entity.FlightStatus;
 import data.jpa.reservation.JpaReservationRepository;
 import data.sqlite.DatabaseMigrator;
 import data.sqlite.DatabaseSettings;
@@ -32,6 +35,8 @@ import java.time.ZoneOffset;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /** Exercises payment against the real schema, seed data and adapters in a throwaway database. */
 class PaymentFlowTest {
@@ -135,6 +140,65 @@ class PaymentFlowTest {
               .anyMatch(r -> r.id() == bookingId && r.status() == Reservation.Status.CONFIRMED));
       List<String> actions = reservations.history(bookingId).stream().map(r -> r.action()).toList();
       assertEquals("CONFIRMED", actions.getLast());
+    }
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void cannotConfirmPaymentForCancelledFlight(boolean cancelDuringPayment, @TempDir Path directory)
+      throws Exception {
+    var source =
+        SqliteDataSourceFactory.create(new DatabaseSettings(directory.resolve("payment.db")));
+    DatabaseMigrator.migrate(source);
+    var session = new SessionManager();
+    login(session, account(source, "sam.rivera@flight-resv.test"), UserRole.CUSTOMER);
+    var clock = Clock.fixed(Instant.parse("2026-12-02T12:00:00Z"), ZoneOffset.UTC);
+    var authorization = new AuthorizationPolicy();
+    try (var emf = JpaBootstrap.createEntityManagerFactory(source)) {
+      var reservations =
+          new ReservationService(
+              new JpaTransactionBoundary<ReservationRepository>(emf, JpaReservationRepository::new),
+              session,
+              authorization,
+              clock);
+      var pending = reservations.list().getFirst();
+      Runnable cancelFlight =
+          () ->
+              emf.runInTransaction(
+                  em ->
+                      em.find(FlightEntity.class, pending.flightId())
+                          .setFlightStatus(FlightStatus.CANCELLED));
+      var payments =
+          new PaymentService(
+              new JpaTransactionBoundary<PaymentRepository>(emf, JpaPaymentRepository::new),
+              (card, amount, currency, key) -> {
+                assertTrue(cancelDuringPayment, "A cancelled flight must not reach the gateway");
+                cancelFlight.run();
+                return PaymentGateway.Outcome.approve();
+              },
+              session,
+              authorization,
+              clock);
+      var before = payments.payments(pending.id());
+      if (!cancelDuringPayment) {
+        cancelFlight.run();
+      }
+
+      var failure =
+          assertThrows(
+              AccessFailure.class, () -> payments.pay(pending.id(), pending.revision(), GOOD));
+      assertEquals(
+          cancelDuringPayment ? AccessFailure.Code.STALE_EDIT : AccessFailure.Code.VALIDATION,
+          failure.code());
+      var attempts = payments.payments(pending.id());
+      if (cancelDuringPayment) {
+        assertEquals(before.size() + 1, attempts.size());
+        assertEquals(PaymentRecord.Status.FAILED, attempts.getFirst().status());
+      } else {
+        assertEquals(before, attempts);
+      }
+      assertEquals(Reservation.Status.PENDING_PAYMENT, reservations.list().getFirst().status());
+      assertEquals(pending.revision(), reservations.list().getFirst().revision());
     }
   }
 

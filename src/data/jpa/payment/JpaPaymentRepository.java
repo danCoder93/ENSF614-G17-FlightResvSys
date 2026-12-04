@@ -4,6 +4,7 @@ import business.domain.access.AccessFailure;
 import business.domain.payment.PaymentRecord;
 import business.domain.reservation.Reservation;
 import business.interfaces.payment.PaymentRepository;
+import data.jpa.entity.FlightStatus;
 import data.jpa.entity.PaymentRecordEntity;
 import data.jpa.entity.PaymentStatus;
 import data.jpa.entity.ReservationAction;
@@ -64,6 +65,10 @@ public final class JpaPaymentRepository implements PaymentRepository {
     if (revision == null) {
       throw new IllegalStateException("Missing reservation revision");
     }
+    if (revision.getReservation().getFlight().getFlightStatus() != FlightStatus.SCHEDULED) {
+      throw new AccessFailure(
+          AccessFailure.Code.VALIDATION, null, "Only bookings for scheduled flights can be paid.");
+    }
     var open =
         em.createQuery(
                 "SELECT p FROM PaymentRecordEntity p WHERE p.pricedRevision.id.reservationId = :id "
@@ -94,6 +99,7 @@ public final class JpaPaymentRepository implements PaymentRepository {
     boolean applies =
         approved
             && booking.getStatus() == ReservationStatus.PENDING_PAYMENT
+            && booking.getFlight().getFlightStatus() == FlightStatus.SCHEDULED
             && booking.getCurrentRevisionNo().equals(priced.getId().getRevisionNo());
     if (applies) {
       payment.complete(PaymentStatus.SUCCEEDED, completedAt);
