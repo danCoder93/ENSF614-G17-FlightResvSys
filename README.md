@@ -40,12 +40,13 @@ Startup updates an existing database before opening the login screen. Keep your 
 
 ## Accounts and profiles
 
-Each application launch opens the login screen. For the course demonstration, use the seeded administrator account:
+Each application launch opens the login screen. For the course demonstration, use the seeded accounts:
 
-```text
-Email:    alex.chen@flight-resv.test
-Password: Demo-Admin-2026!
-```
+| Role | Email | Password |
+| --- | --- | --- |
+| Customer | `avery.morgan@flight-resv.test` | `Demo-Customer-01-2026!` |
+| Flight agent | `taylor.brooks@flight-resv.test` | `Demo-Agent-2026!` |
+| Administrator | `alex.chen@flight-resv.test` | `Demo-Admin-2026!` |
 
 Other demonstration accounts and example bookings are listed in [Demo data](./docs/reference/demo-data.md#demo-accounts-and-booking-scenarios).
 
